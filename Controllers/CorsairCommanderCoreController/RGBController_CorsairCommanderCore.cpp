@@ -139,17 +139,23 @@ void RGBController_CorsairCommanderCore::SetupZones()
     }
     else
     {
+        /*-------------------------------------------------*\
+        | The pump has a fixed LED count, 0 if it was not   |
+        | reported (no AIO connected)                       |
+        \*-------------------------------------------------*/
+        unsigned int pump_leds                      = led_count.size() > 0 ? led_count[0] : 0;
+
         zones[0].name                               = "Pump";
         zones[0].type                               = ZONE_TYPE_MATRIX;
-        zones[0].leds_min                           = led_count.at(0);
-        zones[0].leds_max                           = led_count.at(0);
-        zones[0].leds_count                         = led_count.at(0);
+        zones[0].leds_min                           = pump_leds;
+        zones[0].leds_max                           = pump_leds;
+        zones[0].leds_count                         = pump_leds;
 
-        if(led_count.at(0) == 24)
+        if(pump_leds == 24)
         {
             zones[0].matrix_map.Set(11, 11, (unsigned int *)&matrix_map24);
         }
-        else
+        else if(pump_leds > 0)
         {
             zones[0].matrix_map.Set(7, 7, (unsigned int *)matrix_map29);
         }
@@ -176,7 +182,16 @@ void RGBController_CorsairCommanderCore::SetupZones()
 
         if(!(zones[zone_idx].flags & ZONE_FLAG_MANUALLY_CONFIGURED_SIZE))
         {
+            /*-----------------------------------------*\
+            | Start with what the hub found on the port |
+            | (the size can still be changed by hand)   |
+            \*-----------------------------------------*/
             zones[zone_idx].leds_count              = 0;
+
+            if(controller->GetPidInt() != CORSAIR_COMMANDER_CORE_XT_PID && zone_idx < led_count.size())
+            {
+                zones[zone_idx].leds_count          = led_count[zone_idx] > 34 ? 34 : led_count[zone_idx];
+            }
         }
 
         if(!(zones[zone_idx].flags & ZONE_FLAG_MANUALLY_CONFIGURED_TYPE))

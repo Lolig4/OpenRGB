@@ -29,9 +29,20 @@ DetectedControllers DetectCorsairCommanderCoreControllers(hid_device_info* info,
     if(dev)
     {
         CorsairCommanderCoreController*     controller     = new CorsairCommanderCoreController(dev, info->path, info->product_id, name);
-        RGBController_CorsairCommanderCore* rgb_controller = new RGBController_CorsairCommanderCore(controller);
 
-        detected_controllers.push_back(rgb_controller);
+        /*-------------------------------------------------*\
+        | A hub that does not answer is not added           |
+        \*-------------------------------------------------*/
+        if(controller->IsAlive())
+        {
+            RGBController_CorsairCommanderCore* rgb_controller = new RGBController_CorsairCommanderCore(controller);
+
+            detected_controllers.push_back(rgb_controller);
+        }
+        else
+        {
+            delete controller;
+        }
     }
 
     return(detected_controllers);

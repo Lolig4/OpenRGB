@@ -12,11 +12,15 @@
 
 #pragma once
 
+#include <atomic>
 #include <chrono>
+#include <mutex>
+#include <string>
+#include <thread>
 #include <vector>
 #include <hidapi.h>
 #include "RGBController.h"
-#include "DeviceGuardManager.h"
+#include "CorsairHubLock.h"
 
 /*-----------------------------------------------------*\
 | Packet size per device                                |
@@ -45,6 +49,14 @@ enum
     CORSAIR_COMMANDER_CORE_MODE_DIRECT          = 0x00,
 };
 
+/*-----------------------------------------------------*\
+| Endpoint channels.  Colours use channel 0 (as the      |
+| other programs do), everything else channel 1, so that |
+| a colour endpoint is never closed by a read.           |
+\*-----------------------------------------------------*/
+#define CORSAIR_COMMANDER_CORE_COLOR_CHANNEL        0
+#define CORSAIR_COMMANDER_CORE_DATA_CHANNEL         1
+
 class CorsairCommanderCoreController
 {
 public:
@@ -56,6 +68,11 @@ public:
     std::string GetLocationString();
     std::string GetNameString();
     int GetPidInt();
+
+    /*-------------------------------------------------*\
+    | false if the hub never answered or was unplugged  |
+    \*-------------------------------------------------*/
+    bool        IsAlive();
 
     void        SetDirectColor
                 (
@@ -72,20 +89,32 @@ private:
     std::thread*                                        keepalive_thread;
     std::atomic<bool>                                   keepalive_thread_run;
     std::atomic<bool>                                   controller_ready;
+    std::atomic<bool>                                   gone;
+    std::atomic<bool>                                   software_mode;
     std::string                                         location;
     std::vector<RGBColor>                               lastcolors;
     std::vector<zone>                                   lastzones;
+    std::vector<unsigned short int>                     led_counts;
+    bool                                                led_counts_valid;
+    std::atomic<bool>                                   pending_frame;
     std::string                                         name;
     unsigned short int                                  version[3] = {0, 0, 0};
+    bool                                                version_valid;
     int                                                 packet_size;
     int                                                 command_res_size;
     int                                                 pid;
     std::chrono::time_point<std::chrono::steady_clock>  last_commit_time;
-    DeviceGuardManager*                                 guard_manager_ptr;
+    std::chrono::time_point<std::chrono::steady_clock>  last_io_time;
+    CorsairHubLock*                                     hub_lock;
+    std::mutex                                          state_mutex;
 
-    void        SendCommand(unsigned char command[2], unsigned char data[], unsigned short int data_len, unsigned char res[], bool dev_read = true);
-    void        WriteData(unsigned char endpoint[2], unsigned char data_type[2], unsigned char data[], unsigned short int data_len);
-    void        ReadData(unsigned char endpoint[2], unsigned char data[]);
+    bool        SendCommand(unsigned char command[2], unsigned char data[], unsigned short int data_len, unsigned char res[], bool dev_read = true, int retries = 3);
+    bool        WriteData(unsigned char endpoint[2], unsigned char data_type[2], unsigned char data[], unsigned short int data_len, unsigned char channel = CORSAIR_COMMANDER_CORE_DATA_CHANNEL, int retries = 3);
+    bool        ReadData(unsigned char endpoint[2], unsigned char data_type[2], std::vector<unsigned char>& data);
+    bool        SetSoftwareMode();
+    void        SetHardwareMode();
+    void        ProbePorts();
+    bool        SendFrame(bool wake);
 
     void        SendCommit();
     void        InitController();
