@@ -14,6 +14,7 @@
 #include "RoccatKoneProController.h"
 #include "RoccatKoneProAirController.h"
 #include "RoccatKoneXPController.h"
+#include "RoccatKoneXPAirController.h"
 #include "RoccatSenseAimoController.h"
 #include "RoccatVulcanKeyboardController.h"
 #include "RoccatKovaController.h"
@@ -26,6 +27,7 @@
 #include "RGBController_RoccatKonePro.h"
 #include "RGBController_RoccatKoneProAir.h"
 #include "RGBController_RoccatKoneXP.h"
+#include "RGBController_RoccatKoneXPAir.h"
 #include "RGBController_RoccatSenseAimo.h"
 #include "RGBController_RoccatVulcanKeyboard.h"
 #include "RGBController_RoccatKova.h"
@@ -55,6 +57,8 @@
 #define ROCCAT_KONE_PRO_AIR_PID         0x2C8E
 #define ROCCAT_KONE_PRO_AIR_WIRED_PID   0x2C92
 #define ROCCAT_KONE_XP_PID              0x2C8B
+#define ROCCAT_KONE_XP_AIR_MOUSE_PID    0x2CB6
+#define ROCCAT_KONE_XP_AIR_DOCK_PID     0x2CB8
 #define ROCCAT_KONE_XTD_PID             0x2E22
 #define ROCCAT_KOVA_PID                 0x2CEE
 #define ROCCAT_KOVA_WHITE_PID           0x2CEF
@@ -332,6 +336,46 @@ DetectedControllers DetectRoccatKoneXPControllers(hid_device_info* info, const s
     return(detected_controllers);
 }
 
+DetectedControllers DetectRoccatKoneXPAirControllers(hid_device_info* info, const std::string& name, int model)
+{
+    DetectedControllers detected_controllers;
+    hid_device*         dev;
+
+    dev = hid_open_path(info->path);
+
+    if(dev)
+    {
+        RoccatKoneXPAirController *     controller      = new RoccatKoneXPAirController(dev, *info, name, model);
+
+        /*-------------------------------------------------*\
+        | Send the lighting setup now; if the device does   |
+        | not take it, do not register a dead device        |
+        \*-------------------------------------------------*/
+        if(controller->Setup())
+        {
+            RGBController_RoccatKoneXPAir * rgb_controller  = new RGBController_RoccatKoneXPAir(controller);
+
+            detected_controllers.push_back(rgb_controller);
+        }
+        else
+        {
+            delete controller;
+        }
+    }
+
+    return(detected_controllers);
+}
+
+DetectedControllers DetectRoccatKoneXPAirMouseControllers(hid_device_info* info, const std::string& name)
+{
+    return(DetectRoccatKoneXPAirControllers(info, name, ROCCAT_KONE_XP_AIR_MOUSE));
+}
+
+DetectedControllers DetectRoccatKoneXPAirDockControllers(hid_device_info* info, const std::string& name)
+{
+    return(DetectRoccatKoneXPAirControllers(info, name, ROCCAT_KONE_XP_AIR_DOCK));
+}
+
 DetectedControllers DetectRoccatKovaControllers(hid_device_info* info, const std::string& name)
 {
     DetectedControllers detected_controllers;
@@ -441,6 +485,8 @@ REGISTER_HID_DETECTOR_IPU("Roccat Kone Pro Air",            DetectRoccatKoneProA
 REGISTER_HID_DETECTOR_IPU("Roccat Kone Pro Air (Wired)",    DetectRoccatKoneProAirControllers,          ROCCAT_VID, ROCCAT_KONE_PRO_AIR_WIRED_PID, 1, 0xFF13,  1 );
 
 REGISTER_HID_DETECTOR_IPU("Roccat Kone XP",                 DetectRoccatKoneXPControllers,              ROCCAT_VID, ROCCAT_KONE_XP_PID,            3, 0xFF01,  1 );
+REGISTER_HID_DETECTOR_IPU("Roccat Kone XP Air",             DetectRoccatKoneXPAirMouseControllers,      ROCCAT_VID, ROCCAT_KONE_XP_AIR_MOUSE_PID,  2, 0xFF03,  0xFF00 );
+REGISTER_HID_DETECTOR_IPU("Roccat Kone XP Air Dock",        DetectRoccatKoneXPAirDockControllers,       ROCCAT_VID, ROCCAT_KONE_XP_AIR_DOCK_PID,   0, 0xFF01,  1 );
 REGISTER_HID_DETECTOR_IPU("Roccat Kone XTD",                DetectRoccatKoneXTDControllers,             ROCCAT_VID, ROCCAT_KONE_XTD_PID,           0, 0x0B,    0 );
 
 REGISTER_HID_DETECTOR_IPU("Roccat Kova",                    DetectRoccatKovaControllers,                ROCCAT_VID, ROCCAT_KOVA_PID,               0, 0x0B,    0 );
