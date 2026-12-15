@@ -312,7 +312,7 @@ void RGBController_CorsairLightingNode::SetupZones()
     \*-----------------------------------------------------*/
     leds.clear();
     colors.clear();
-    zones.resize(CORSAIR_LIGHTING_NODE_NUM_CHANNELS);
+    zones.resize(controller->GetChannelCount());
 
     /*-----------------------------------------------------*\
     | Set zones and leds                                    |

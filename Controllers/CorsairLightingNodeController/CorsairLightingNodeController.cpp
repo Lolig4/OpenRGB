@@ -14,17 +14,31 @@
 #include <iostream>
 #include <string>
 #include "CorsairLightingNodeController.h"
-#include "CorsairDeviceGuard.h"
 #include "StringUtils.h"
 
 using namespace std::chrono_literals;
 
-CorsairLightingNodeController::CorsairLightingNodeController(hid_device* dev_handle, const char* path, std::string dev_name)
+CorsairLightingNodeController::CorsairLightingNodeController(hid_device* dev_handle, const char* path, std::string dev_name, int pid)
 {
     dev                 = dev_handle;
     location            = path;
     name                = dev_name;
-    guard_manager_ptr   = new DeviceGuardManager(new CorsairDeviceGuard());
+    hub_lock            = new CorsairHubLock(path);
+    gone                = false;
+    software_active     = false;
+    last_commit_time    = std::chrono::steady_clock::now();
+
+    /*-----------------------------------------------------*\
+    | The Lighting Node CORE and the LS100 have one channel,|
+    | everything else two                                   |
+    \*-----------------------------------------------------*/
+    channels            = (pid == 0x0C1A || pid == 0x0C1E) ? 1 : CORSAIR_LIGHTING_NODE_NUM_CHANNELS;
+
+    for(unsigned int ch = 0; ch < CORSAIR_LIGHTING_NODE_NUM_CHANNELS; ch++)
+    {
+        channel_leds[ch]        = 0;
+        channel_software[ch]    = false;
+    }
 
     SendFirmwareRequest();
 
@@ -44,19 +58,75 @@ CorsairLightingNodeController::~CorsairLightingNodeController()
     keepalive_thread->join();
     delete keepalive_thread;
 
+    /*-----------------------------------------------------*\
+    | Channels that were driven directly go back to a       |
+    | hardware effect, otherwise the hub shows its default  |
+    | after 20 s.  Channels without LEDs were never touched |
+    | and keep the effect stored in the hub.                |
+    \*-----------------------------------------------------*/
+    if(!gone)
+    {
+        SetHardwareEffects();
+    }
+
     hid_close(dev);
-    delete guard_manager_ptr;
+    delete hub_lock;
+}
+
+unsigned int CorsairLightingNodeController::GetChannelCount()
+{
+    return(channels);
+}
+
+void CorsairLightingNodeController::SetHardwareEffects()
+{
+    CorsairHubLockHold hold(*hub_lock);
+
+    if(!hold.Ok())
+    {
+        return;
+    }
+
+    /*-----------------------------------------------------*\
+    | Rainbow wave at medium speed, white as first colour   |
+    \*-----------------------------------------------------*/
+    const unsigned char colors[9] = {0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0};
+    bool                any       = false;
+
+    for(unsigned int ch = 0; ch < channels; ch++)
+    {
+        if(channel_software[ch] && channel_leds[ch] > 0)
+        {
+            SendChannelEffect(ch, channel_leds[ch], CORSAIR_LIGHTING_NODE_MODE_RAINBOW_WAVE, CORSAIR_LIGHTING_NODE_SPEED_MEDIUM, 0, false, colors);
+            channel_software[ch] = false;
+            any                  = true;
+        }
+    }
+
+    if(any)
+    {
+        SendCommit();
+    }
+    software_active = false;
 }
 
 void CorsairLightingNodeController::KeepaliveThread()
 {
     while(keepalive_thread_run.load())
     {
-        if((std::chrono::steady_clock::now() - last_commit_time) > std::chrono::seconds(5))
+        /*-------------------------------------------------*\
+        | Only needed while channels are in software mode   |
+        \*-------------------------------------------------*/
+        if(software_active && !gone && (std::chrono::steady_clock::now() - last_commit_time) > std::chrono::seconds(5))
         {
-            SendCommit();
+            CorsairHubLockHold hold(*hub_lock);
+
+            if(hold.Ok())
+            {
+                SendCommit();
+            }
         }
-        std::this_thread::sleep_for(1s);
+        std::this_thread::sleep_for(100ms);
     }
 }
 
@@ -90,9 +160,22 @@ std::string CorsairLightingNodeController::GetSerialString()
 
 void CorsairLightingNodeController::SetBrightness(unsigned char brightness)
 {
-    for(unsigned int channel = 0; channel < CORSAIR_LIGHTING_NODE_NUM_CHANNELS; channel++)
+    CorsairHubLockHold hold(*hub_lock);
+
+    if(!hold.Ok())
     {
-        SendBrightness(channel, brightness);
+        return;
+    }
+
+    /*-----------------------------------------------------*\
+    | Channels without LEDs are not ours, leave them alone  |
+    \*-----------------------------------------------------*/
+    for(unsigned int channel = 0; channel < channels; channel++)
+    {
+        if(channel_leds[channel] > 0)
+        {
+            SendBrightness(channel, brightness);
+        }
     }
 }
 
@@ -113,24 +196,40 @@ void CorsairLightingNodeController::SetChannelEffect(unsigned char channel,
                                                 unsigned char blu3
                                                )
 {
+    if(channel >= channels || num_leds == 0)
+    {
+        /*-------------------------------------------------*\
+        | No LEDs: the channel keeps the effect stored in   |
+        | the hub, it is not reset                          |
+        \*-------------------------------------------------*/
+        return;
+    }
+
+    unsigned char colors[9] = {red1, grn1, blu1, red2, grn2, blu2, red3, grn3, blu3};
+
+    CorsairHubLockHold hold(*hub_lock);
+
+    if(!hold.Ok())
+    {
+        return;
+    }
+
+    SendChannelEffect(channel, num_leds, mode, speed, direction, random, colors);
+    channel_leds[channel]       = num_leds;
+    channel_software[channel]   = false;
+
     /*-----------------------------------------------------*\
-    | Send Reset packet                                     |
+    | Send Commit packet                                    |
     \*-----------------------------------------------------*/
+    SendCommit();
+}
+
+bool CorsairLightingNodeController::SendChannelEffect(unsigned char channel, unsigned char num_leds, unsigned char mode, unsigned char speed, unsigned char direction, bool random, const unsigned char* colors)
+{
     SendReset(channel);
-
-    /*-----------------------------------------------------*\
-    | Send Begin packet                                     |
-    \*-----------------------------------------------------*/
     SendBegin(channel);
-
-    /*-----------------------------------------------------*\
-    | Set Port State packet                                 |
-    \*-----------------------------------------------------*/
     SendPortState(channel, CORSAIR_LIGHTING_NODE_PORT_STATE_HARDWARE);
 
-    /*-----------------------------------------------------*\
-    | Set Effect Configuration packet                       |
-    \*-----------------------------------------------------*/
     SendEffectConfig
     (
         channel,
@@ -140,24 +239,15 @@ void CorsairLightingNodeController::SetChannelEffect(unsigned char channel,
         speed,
         direction,
         random,
-        red1,
-        grn1,
-        blu1,
-        red2,
-        grn2,
-        blu2,
-        red3,
-        grn3,
-        blu3,
+        colors[0], colors[1], colors[2],
+        colors[3], colors[4], colors[5],
+        colors[6], colors[7], colors[8],
         0,
         0,
         0
     );
 
-    /*-----------------------------------------------------*\
-    | Send Commit packet                                    |
-    \*-----------------------------------------------------*/
-    SendCommit();
+    return(!gone);
 }
 
 void CorsairLightingNodeController::SetChannelLEDs(unsigned char channel, RGBColor * colors, unsigned int num_colors)
@@ -165,9 +255,47 @@ void CorsairLightingNodeController::SetChannelLEDs(unsigned char channel, RGBCol
     unsigned char   red_color_data[50];
     unsigned char   grn_color_data[50];
     unsigned char   blu_color_data[50];
-    unsigned char   pkt_offset          = 0;
-    unsigned char   pkt_size            = 0;
+    unsigned int    pkt_offset          = 0;
+    unsigned int    pkt_size            = 0;
     unsigned int    colors_remaining    = num_colors;
+
+    if(channel >= channels)
+    {
+        return;
+    }
+
+    if(colors_remaining > CORSAIR_LIGHTING_NODE_MAX_LEDS)
+    {
+        colors_remaining = CORSAIR_LIGHTING_NODE_MAX_LEDS;
+    }
+
+    CorsairHubLockHold hold(*hub_lock);
+
+    if(!hold.Ok())
+    {
+        return;
+    }
+
+    if(colors_remaining == 0)
+    {
+        /*-------------------------------------------------*\
+        | No LEDs: never touch the channel, only give it    |
+        | back to the hub if we had taken it over           |
+        \*-------------------------------------------------*/
+        channel_leds[channel] = 0;
+
+        if(channel_software[channel])
+        {
+            SendPortState(channel, CORSAIR_LIGHTING_NODE_PORT_STATE_HARDWARE);
+            channel_software[channel] = false;
+            SendCommit();
+        }
+        return;
+    }
+
+    channel_leds[channel]       = colors_remaining;
+    channel_software[channel]   = true;
+    software_active             = true;
 
     /*-----------------------------------------------------*\
     | Send Port State packet                                |
@@ -230,11 +358,17 @@ void CorsairLightingNodeController::SendFirmwareRequest()
     usb_buf[0x01]   = CORSAIR_LIGHTING_NODE_PACKET_ID_FIRMWARE;
 
     /*-----------------------------------------------------*\
-    | Send packet                                           |
+    | Send packet, the hub may still be waking up           |
     \*-----------------------------------------------------*/
-    actual = WriteAndRead(usb_buf);
+    actual = 0;
+    for(int attempt = 0; attempt < 3 && actual < 4 && !gone; attempt++)
+    {
+        memset(usb_buf, 0x00, sizeof(usb_buf));
+        usb_buf[0x01]   = CORSAIR_LIGHTING_NODE_PACKET_ID_FIRMWARE;
+        actual = WriteAndRead(usb_buf);
+    }
 
-    if(actual > 0)
+    if(actual >= 4)
     {
         firmware_version = std::to_string(usb_buf[0x01]) + "." + std::to_string(usb_buf[0x02]) + "." + std::to_string(usb_buf[0x03]);
     }
@@ -375,7 +509,7 @@ void CorsairLightingNodeController::SendEffectConfig
     usb_buf[0x06]   = speed;
     usb_buf[0x07]   = direction;
     usb_buf[0x08]   = change_style;
-    usb_buf[0x09]   = 0;
+    usb_buf[0x09]   = 0xFF;
 
     /*-----------------------------------------------------*\
     | Set up mode colors                                    |
@@ -523,10 +657,39 @@ int CorsairLightingNodeController::WriteAndRead
     | never arrives would otherwise block all of them forever.  |
     \*---------------------------------------------------------*/
     {
-        DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
+        CorsairHubLockHold hold(*hub_lock);
 
-        hid_write(dev, buf, CORSAIR_LIGHTING_NODE_WRITE_PACKET_SIZE);
+        if(!hold.Ok() || gone)
+        {
+            return -1;
+        }
+
+        /*-----------------------------------------------------*\
+        | Drop answers that arrived late                        |
+        \*-----------------------------------------------------*/
+        unsigned char stale[CORSAIR_LIGHTING_NODE_READ_PACKET_SIZE];
+
+        for(int i = 0; i < 32; i++)
+        {
+            int n = hid_read_timeout(dev, stale, sizeof(stale), 0);
+            if(n <= 0)
+            {
+                break;
+            }
+        }
+
+        if(hid_write(dev, buf, CORSAIR_LIGHTING_NODE_WRITE_PACKET_SIZE) < 0)
+        {
+            gone = true;
+            return -1;
+        }
+
         hid_read_ret = hid_read_timeout(dev, buf, CORSAIR_LIGHTING_NODE_READ_PACKET_SIZE, CORSAIR_LIGHTING_NODE_READ_TIMEOUT);
+
+        if(hid_read_ret < 0)
+        {
+            gone = true;
+        }
     }
     /*---------------------------------------------------------*\
     | HID I/O end (lock released)                               |

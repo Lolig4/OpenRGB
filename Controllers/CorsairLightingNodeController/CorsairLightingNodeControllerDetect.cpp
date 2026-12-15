@@ -32,7 +32,7 @@ DetectedControllers DetectCorsairLightingNodeControllers(hid_device_info* info, 
 
     if(dev)
     {
-        CorsairLightingNodeController*     controller     = new CorsairLightingNodeController(dev, info->path, name);
+        CorsairLightingNodeController*     controller     = new CorsairLightingNodeController(dev, info->path, name, info->product_id);
         RGBController_CorsairLightingNode* rgb_controller = new RGBController_CorsairLightingNode(controller);
 
         detected_controllers.push_back(rgb_controller);

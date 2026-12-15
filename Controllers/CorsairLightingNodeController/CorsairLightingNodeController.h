@@ -13,13 +13,17 @@
 
 #include <chrono>
 #include <vector>
+#include <atomic>
+#include <string>
+#include <thread>
 #include <hidapi.h>
-#include "DeviceGuardManager.h"
+#include "CorsairHubLock.h"
 #include "RGBController.h"
 
 #define CORSAIR_LIGHTING_NODE_WRITE_PACKET_SIZE      65          /* First byte is the report number      */
 #define CORSAIR_LIGHTING_NODE_READ_PACKET_SIZE       17          /* First byte is the report number      */
 #define CORSAIR_LIGHTING_NODE_READ_TIMEOUT           15          /* Timeout in milliseconds              */
+#define CORSAIR_LIGHTING_NODE_MAX_LEDS               204         /* Largest strip on one channel         */
 enum
 {
     CORSAIR_LIGHTING_NODE_PACKET_ID_FIRMWARE         = 0x02,     /* Get firmware version                 */
@@ -89,7 +93,7 @@ enum
 class CorsairLightingNodeController
 {
 public:
-    CorsairLightingNodeController(hid_device* dev_handle, const char* path, std::string dev_name);
+    CorsairLightingNodeController(hid_device* dev_handle, const char* path, std::string dev_name, int pid = 0);
     ~CorsairLightingNodeController();
 
     std::string     GetFirmwareString();
@@ -98,6 +102,7 @@ public:
     std::string     GetSerialString();
 
     unsigned int    GetStripsOnChannel(unsigned int channel);
+    unsigned int    GetChannelCount();
 
     void            SetBrightness(unsigned char brightness);
 
@@ -130,7 +135,15 @@ private:
     std::thread*                                        keepalive_thread;
     std::atomic<bool>                                   keepalive_thread_run;
     std::chrono::time_point<std::chrono::steady_clock>  last_commit_time;
-    DeviceGuardManager*                                 guard_manager_ptr;
+    CorsairHubLock*                                     hub_lock;
+    unsigned int                                        channels;
+    unsigned int                                        channel_leds[CORSAIR_LIGHTING_NODE_NUM_CHANNELS];
+    bool                                                channel_software[CORSAIR_LIGHTING_NODE_NUM_CHANNELS];
+    std::atomic<bool>                                   gone;
+    bool                                                software_active;
+
+    bool            SendChannelEffect(unsigned char channel, unsigned char num_leds, unsigned char mode, unsigned char speed, unsigned char direction, bool random, const unsigned char* colors);
+    void            SetHardwareEffects();
 
     void            SendFirmwareRequest();
 
