@@ -351,7 +351,11 @@ DetectedControllers DetectRoccatKoneXPAirControllers(hid_device_info* info, cons
         | Send the lighting setup now; if the device does   |
         | not take it, do not register a dead device        |
         \*-------------------------------------------------*/
-        if(controller->Setup())
+        controller->LockNode(true);
+        bool ready = controller->Setup();
+        controller->LockNode(false);
+
+        if(ready)
         {
             RGBController_RoccatKoneXPAir * rgb_controller  = new RGBController_RoccatKoneXPAir(controller);
 

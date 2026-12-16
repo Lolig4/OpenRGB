@@ -72,6 +72,12 @@ public:
     \*-----------------------------------------------------*/
     int             GetBattery(bool* charging);
 
+    /*-----------------------------------------------------*\
+    | Held while talking to the mouse: libratbag's driver    |
+    | for its settings takes the same lock on the node       |
+    \*-----------------------------------------------------*/
+    void            LockNode(bool lock);
+
 private:
     hid_device*                             dev;
     std::string                             location;
@@ -96,4 +102,6 @@ private:
     bool            SendColors(const std::vector<RGBColor>& send_colors);
     bool            ReadBattery();
     void            WorkerLoop();
+
+    int                                     lock_fd         = -1;
 };

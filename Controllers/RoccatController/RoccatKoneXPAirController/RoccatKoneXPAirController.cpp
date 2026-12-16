@@ -10,6 +10,11 @@
 
 #include <algorithm>
 #include <cstring>
+#ifdef __linux__
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 #include "LogManager.h"
 #include "RoccatKoneXPAirController.h"
 #include "StringUtils.h"
@@ -64,6 +69,20 @@ RoccatKoneXPAirController::RoccatKoneXPAirController(hid_device* dev_handle, con
     location    = info.path;
     name        = dev_name;
     model       = dev_model;
+
+#ifdef __linux__
+    lock_fd     = open(info.path, O_RDONLY | O_CLOEXEC);
+#endif
+}
+
+void RoccatKoneXPAirController::LockNode(bool lock)
+{
+#ifdef __linux__
+    if(lock_fd >= 0)
+    {
+        flock(lock_fd, lock ? LOCK_EX : LOCK_UN);
+    }
+#endif
 }
 
 RoccatKoneXPAirController::~RoccatKoneXPAirController()
@@ -79,6 +98,13 @@ RoccatKoneXPAirController::~RoccatKoneXPAirController()
     }
 
     hid_close(dev);
+
+#ifdef __linux__
+    if(lock_fd >= 0)
+    {
+        close(lock_fd);
+    }
+#endif
 }
 
 std::string RoccatKoneXPAirController::GetDeviceLocation()
@@ -308,6 +334,8 @@ void RoccatKoneXPAirController::WorkerLoop()
 
         lock.unlock();
 
+        LockNode(true);
+
         bool ok = true;
 
         if(needs_setup)
@@ -327,6 +355,8 @@ void RoccatKoneXPAirController::WorkerLoop()
 
             battery_due = clock::now() + std::chrono::milliseconds(ReadBattery() ? ROCCAT_KONE_XP_AIR_BATTERY_MS : ROCCAT_KONE_XP_AIR_BATTERY_RETRY_MS);
         }
+
+        LockNode(false);
 
         lock.lock();
 
