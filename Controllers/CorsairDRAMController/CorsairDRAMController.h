@@ -131,6 +131,7 @@ private:
     | State tracking                                        |
     \*-----------------------------------------------------*/
     bool                    direct_mode;
+    bool                    block_writes;       /* block writes have worked on this bus */
 
     /*-----------------------------------------------------*\
     | Corsair DRAM information                              |

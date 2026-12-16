@@ -27,6 +27,7 @@ CorsairDRAMController::CorsairDRAMController(i2c_smbus_interface *bus, corsair_d
     this->dev           = dev;
     device_index        = 0;
     direct_mode         = true;
+    block_writes        = false;
     pid                 = 0;
     vid                 = 0;
     protocol_version    = 0;
@@ -135,9 +136,36 @@ void CorsairDRAMController::SetColorsPerLED(RGBColor* colors)
         \*-------------------------------------------------*/
         s32 ret = bus->i2c_smbus_write_block_data(dev, CORSAIR_DRAM_REG_COLOR_BUFFER_BLOCK_1, 32, direct_packet);
 
+        /*-------------------------------------------------*\
+        | Where block writes have worked before, a failed   |
+        | one means that the controller is still busy with  |
+        | the last colors.  Give it a moment; the many word |
+        | writes of the fallback below would only add to    |
+        | its load                                          |
+        \*-------------------------------------------------*/
+        for(int retry = 0; (ret < 0) && block_writes && (retry < 3); retry++)
+        {
+            std::this_thread::sleep_for(5ms);
+            ret = bus->i2c_smbus_write_block_data(dev, CORSAIR_DRAM_REG_COLOR_BUFFER_BLOCK_1, 32, direct_packet);
+        }
+
         if((ret >= 0) && (direct_packet_size > 32))
         {
             bus->i2c_smbus_write_block_data(dev, CORSAIR_DRAM_REG_COLOR_BUFFER_BLOCK_2, direct_packet_size - 32, direct_packet + 32);
+        }
+
+        if(ret >= 0)
+        {
+            block_writes = true;
+        }
+        else if(block_writes)
+        {
+            /*---------------------------------------------*\
+            | Still no answer: leave these colors out and   |
+            | go slower                                     |
+            \*---------------------------------------------*/
+            LOG_WARNING("[%s] 0x%02X does not take colors, waiting", CORSAIR_DRAM_NAME, dev);
+            std::this_thread::sleep_for(250ms);
         }
 
         /*-------------------------------------------------*\
@@ -150,7 +178,7 @@ void CorsairDRAMController::SetColorsPerLED(RGBColor* colors)
         | Some data bytes are packed into the lower nibble  |
         | of the register address byte.                     |
         \*-------------------------------------------------*/
-        if(ret < 0)
+        if((ret < 0) && !block_writes)
         {
             unsigned int        block_index     = 0;
 
