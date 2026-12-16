@@ -420,9 +420,17 @@ void RoccatVulcanKeyboardController::SendMode(unsigned int mode, unsigned int sp
             column_length = 5;
             break;
         case ROCCAT_VULCAN_PRO_PID:
-        case ROCCAT_VULCAN_TKL_PRO_PID:
             protocol_version = 2;
             packet_length = 371;
+            column_length = 12;
+            break;
+        case ROCCAT_VULCAN_TKL_PRO_PID:
+            /*-----------------------------------------------------*\
+            | Report 0x11 is shorter than on the full size board:   |
+            | its report descriptor declares 298 bytes plus the ID  |
+            \*-----------------------------------------------------*/
+            protocol_version = 2;
+            packet_length = 299;
             column_length = 12;
             break;
         case ROCCAT_VULCAN_II_PID:
