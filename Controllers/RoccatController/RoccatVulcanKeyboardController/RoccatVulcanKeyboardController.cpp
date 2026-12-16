@@ -157,6 +157,7 @@ bool RoccatVulcanKeyboardController::IsBigEndianDirectMode()
     switch(device_pid)
     {
         case ROCCAT_VULCAN_II_MINI_PID:
+        case ROCCAT_VULCAN_TKL_PRO_PID:     /* checked with firmware 1.21 */
             return false;
         default:
             return (dev_info.version_major >= 1 && dev_info.version_minor >= 16);
@@ -214,8 +215,16 @@ void RoccatVulcanKeyboardController::SendColors(std::vector<led_color> colors)
         protocol_version = 2;
         break;
     case ROCCAT_VULCAN_PRO_PID:
-    case ROCCAT_VULCAN_TKL_PRO_PID:
         packet_length = 384;
+        column_length = 12;
+        protocol_version = 2;
+        break;
+    case ROCCAT_VULCAN_TKL_PRO_PID:
+        /*---------------------------------------------------------*\
+        | 96 keys in five packets.  The keyboard stays dark with    |
+        | the length of the full size board.                        |
+        \*---------------------------------------------------------*/
+        packet_length = 308;
         column_length = 12;
         protocol_version = 2;
         break;
