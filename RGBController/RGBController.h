@@ -179,6 +179,7 @@ public:
     void                    Shutdown();
 
     void                    WaitForDeviceUpdate();
+    bool                    IsDeviceUpdating();
 
     void                    UpdateLEDs();
     void                    UpdateZoneLEDs(int zone);

@@ -2023,6 +2023,17 @@ void RGBController::WaitForDeviceUpdate()
     }
 }
 
+bool RGBController::IsDeviceUpdating()
+{
+    /*-----------------------------------------------------*\
+    | Whether an update is queued or being written: setting |
+    | colors now would block until the write is done        |
+    \*-----------------------------------------------------*/
+    std::lock_guard<std::mutex> lock(DeviceCallMutex);
+
+    return(CallFlag_UpdateLEDs.load() || CallFlag_UpdateMode.load() || DeviceCallActive);
+}
+
 void RGBController::UpdateLEDs()
 {
     CallFlag_UpdateLEDs = true;
