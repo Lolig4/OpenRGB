@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <atomic>
 #include <condition_variable>
 #include <mutex>
 #include <string>
@@ -37,6 +38,8 @@ enum
 #define ROCCAT_KONE_XP_AIR_MOUSE_MIN_INTERVAL_MS    50      /* radio link: at most about 20 updates per second */
 #define ROCCAT_KONE_XP_AIR_DOCK_MIN_INTERVAL_MS     30
 #define ROCCAT_KONE_XP_AIR_KEEPALIVE_MS             1000    /* resend the last colours after this long without news */
+#define ROCCAT_KONE_XP_AIR_BATTERY_MS               60000   /* between two looks at the battery                     */
+#define ROCCAT_KONE_XP_AIR_BATTERY_RETRY_MS         5000    /* after a look that got no answer                      */
 #define ROCCAT_KONE_XP_AIR_RETRY_MS                 5000    /* wait after a failed write (mouse asleep, link lost)   */
 
 class RoccatKoneXPAirController
@@ -63,6 +66,12 @@ public:
     \*-----------------------------------------------------*/
     void            SetColors(const std::vector<RGBColor>& colors);
 
+    /*-----------------------------------------------------*\
+    | Charge of the mouse in percent, -1 while unknown.      |
+    | The worker thread asks for it between two frames.      |
+    \*-----------------------------------------------------*/
+    int             GetBattery(bool* charging);
+
 private:
     hid_device*                             dev;
     std::string                             location;
@@ -80,7 +89,11 @@ private:
     bool                                    needs_setup     = false;
     bool                                    failure_logged  = false;
 
+    std::atomic<int>                        battery         = -1;
+    std::atomic<bool>                       battery_charging = false;
+
     bool            SendFeature(const unsigned char* data, size_t data_len, size_t report_len);
     bool            SendColors(const std::vector<RGBColor>& send_colors);
+    bool            ReadBattery();
     void            WorkerLoop();
 };

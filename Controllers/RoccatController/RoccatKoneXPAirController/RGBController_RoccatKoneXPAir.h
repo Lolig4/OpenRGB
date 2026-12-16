@@ -27,6 +27,8 @@ public:
 
     void        DeviceUpdateMode();
 
+    int         GetBattery(bool* charging) { return(controller->GetBattery(charging)); }
+
 private:
     RoccatKoneXPAirController* controller;
 };

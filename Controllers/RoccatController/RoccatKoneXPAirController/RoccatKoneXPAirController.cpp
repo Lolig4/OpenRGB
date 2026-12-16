@@ -53,8 +53,6 @@ static const mouse_packet mouse_setup[] =
     { { 0x06, 0x01, 0x00, 0x04                                           }, 4 },
     { { 0x06, 0x01, 0x00, 0x05                                           }, 4 },
     { { 0x06, 0x01, 0x4E, 0x06, 0x04, 0x01, 0x01, 0x01, 0xFF             }, 9 },    /* direct mode */
-    { { 0x06, 0x01, 0x44, 0x07                                           }, 4 },    /* apply       */
-    { { 0x06, 0x01, 0x49, 0x06, 0x01, 0x04                               }, 6 },
     { { 0x06, 0x01, 0x44, 0x07                                           }, 4 }     /* apply       */
 };
 
@@ -163,6 +161,47 @@ bool RoccatKoneXPAirController::Setup()
     return(true);
 }
 
+/*---------------------------------------------------------*\
+| Command 0x44, read (0x07).  Answer: 06 01 44 08 <length>  |
+| <connected> <0 = charging> <percent> ...                  |
+\*---------------------------------------------------------*/
+bool RoccatKoneXPAirController::ReadBattery()
+{
+    unsigned char usb_buf[ROCCAT_KONE_XP_AIR_MOUSE_REPORT_LENGTH] = { 0x06, 0x01, 0x44, 0x07 };
+
+    if(hid_send_feature_report(dev, usb_buf, sizeof(usb_buf)) < 0)
+    {
+        return(false);
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+
+    memset(usb_buf, 0x00, sizeof(usb_buf));
+    usb_buf[0] = 0x06;
+
+    if(hid_get_feature_report(dev, usb_buf, sizeof(usb_buf)) < 8)
+    {
+        return(false);
+    }
+
+    if(usb_buf[1] != 0x01 || usb_buf[2] != 0x44 || usb_buf[3] != 0x08 || usb_buf[5] != 0x01 || usb_buf[7] > 100)
+    {
+        return(false);
+    }
+
+    battery_charging    = (usb_buf[6] == 0x00);
+    battery             = usb_buf[7];
+
+    return(true);
+}
+
+int RoccatKoneXPAirController::GetBattery(bool* charging)
+{
+    *charging = battery_charging;
+
+    return(battery);
+}
+
 bool RoccatKoneXPAirController::SendColors(const std::vector<RGBColor>& send_colors)
 {
     unsigned int led_count = GetLEDCount();
@@ -228,6 +267,7 @@ void RoccatKoneXPAirController::WorkerLoop()
 
     clock::time_point   last_send       = clock::now() - keepalive;
     clock::time_point   not_before      = clock::now();
+    clock::time_point   battery_due     = clock::now();
 
     std::unique_lock<std::mutex> lock(mtx);
 
@@ -279,6 +319,13 @@ void RoccatKoneXPAirController::WorkerLoop()
         {
             needs_setup = false;
             ok          = SendColors(send_colors);
+        }
+
+        if(ok && model == ROCCAT_KONE_XP_AIR_MOUSE && clock::now() >= battery_due)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+
+            battery_due = clock::now() + std::chrono::milliseconds(ReadBattery() ? ROCCAT_KONE_XP_AIR_BATTERY_MS : ROCCAT_KONE_XP_AIR_BATTERY_RETRY_MS);
         }
 
         lock.lock();
