@@ -210,6 +210,17 @@ bool RoccatKoneXPAirController::ReadBattery()
         return(false);
     }
 
+    /*-----------------------------------------------------*\
+    | A mouse that connected to the dongle again (switched   |
+    | off and on, woke up) answers 06 01 44 0C and shows its |
+    | own lighting until it gets the setup again.            |
+    \*-----------------------------------------------------*/
+    if(usb_buf[1] == 0x01 && usb_buf[2] == 0x44 && usb_buf[3] != 0x08)
+    {
+        needs_setup = true;
+        return(false);
+    }
+
     if(usb_buf[1] != 0x01 || usb_buf[2] != 0x44 || usb_buf[3] != 0x08 || usb_buf[5] != 0x01 || usb_buf[7] > 100)
     {
         return(false);
