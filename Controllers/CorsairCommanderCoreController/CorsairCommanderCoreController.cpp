@@ -10,6 +10,7 @@
 |   SPDX-License-Identifier: GPL-2.0-or-later               |
 \*---------------------------------------------------------*/
 
+#include <algorithm>
 #include <cstring>
 #include <iomanip>
 #include <iostream>
@@ -30,6 +31,24 @@ using namespace std::chrono_literals;
 #define CORSAIR_COMMANDER_CORE_KEEPALIVE_MS         1000
 #define CORSAIR_COMMANDER_CORE_FRAME_INTERVAL_MS    33
 
+/*---------------------------------------------------------*\
+| In software mode, which colours need, the hub no longer   |
+| follows the speeds stored in it, neither fixed ones nor   |
+| curves: it waits for speeds from the host.  So the driver |
+| reads what is stored there (CoolerControl and liquidctl   |
+| only ever change that) and the temperature, and sends the |
+| speeds the hub would have set itself.  If it cannot, the  |
+| hub goes back to hardware mode: light matters less than a |
+| pump.                                                     |
+\*---------------------------------------------------------*/
+#define CORSAIR_COMMANDER_CORE_SPEED_INTERVAL_MS    1000
+#define CORSAIR_COMMANDER_CORE_SPEED_REPEAT_MS      5000
+#define CORSAIR_COMMANDER_CORE_SPEED_RETRY_MS       10000
+#define CORSAIR_COMMANDER_CORE_SPEED_FAILURES       3
+#define CORSAIR_COMMANDER_CORE_SPEED_FIXED          0
+#define CORSAIR_COMMANDER_CORE_SPEED_CURVE          2
+#define CORSAIR_COMMANDER_CORE_SPEED_CONNECTED      7
+
 CorsairCommanderCoreController::CorsairCommanderCoreController(hid_device* dev_handle, const char* path, int pid, std::string dev_name)
 {
     dev                     = dev_handle;
@@ -48,6 +67,11 @@ CorsairCommanderCoreController::CorsairCommanderCoreController(hid_device* dev_h
     hub_lock                = new CorsairHubLock(path);
     last_commit_time        = std::chrono::steady_clock::now();
     last_io_time            = std::chrono::steady_clock::now();
+    released                = false;
+    speeds_due              = std::chrono::steady_clock::now();
+    speeds_sent             = std::chrono::steady_clock::now();
+    speeds_round            = 0;
+    speeds_failed           = 0;
 
     if(pid == CORSAIR_COMMANDER_CORE2_PID)
     {
@@ -258,7 +282,12 @@ void CorsairCommanderCoreController::KeepaliveThread()
 {
     while(keepalive_thread_run.load())
     {
-        if(controller_ready && !gone)
+        if((controller_ready || released) && !gone)
+        {
+            KeepSpeeds();
+        }
+
+        if(controller_ready && !gone && !released)
         {
             auto now = std::chrono::steady_clock::now();
 
@@ -510,12 +539,12 @@ bool CorsairCommanderCoreController::WriteData(unsigned char endpoint[2], unsign
     return(ok);
 }
 
-bool CorsairCommanderCoreController::ReadData(unsigned char endpoint[2], unsigned char data_type[2], std::vector<unsigned char>& data)
+bool CorsairCommanderCoreController::ReadData(unsigned char endpoint[2], unsigned char data_type[2], std::vector<unsigned char>& data, int parts)
 {
     /*---------------------------------------------------------*\
     | Private function to read data from an endpoint            |
-    | Note: Right now we only know how to read the first packet.|
-    |       The answer is checked for the data type that was    |
+    | Longer data comes in up to three parts.                   |
+    | Note: The answer is checked for the data type that was    |
     |       asked for, a mismatch means a stale endpoint and    |
     |       the read is repeated.                               |
     \*---------------------------------------------------------*/
@@ -544,14 +573,25 @@ bool CorsairCommanderCoreController::ReadData(unsigned char endpoint[2], unsigne
             unsigned char part[1] = {0x01};
             command[0] = 0x08;
             got = SendCommand(command, part, 1, res);
+
+            if(got && res[0] == data_type[0] && res[1] == data_type[1])
+            {
+                data.assign(res + 2, res + command_res_size);
+                ok = true;
+
+                for(part[0] = 2; ok && part[0] <= parts; part[0]++)
+                {
+                    ok = SendCommand(command, part, 1, res);
+                    data.insert(data.end(), res, res + (ok ? command_res_size : 0));
+                }
+            }
         }
 
         SendCommand(close_cmd, ch_data, 1, NULL);
 
-        if(got && res[0] == data_type[0] && res[1] == data_type[1])
+        if(ok)
         {
-            data.assign(res + 2, res + command_res_size);
-            ok = true;
+            break;
         }
         else
         {
@@ -561,6 +601,188 @@ bool CorsairCommanderCoreController::ReadData(unsigned char endpoint[2], unsigne
 
     delete[] res;
     return(ok);
+}
+
+bool CorsairCommanderCoreController::ReadStoredSpeeds()
+{
+    /*---------------------------------------------------------*\
+    | Mode, fixed speed and curve of every port                 |
+    \*---------------------------------------------------------*/
+    unsigned char modes[2]          = {0x60, 0x6D};
+    unsigned char modes_type[2]     = {0x03, 0x00};
+    unsigned char fixed[2]          = {0x61, 0x6D};
+    unsigned char fixed_type[2]     = {0x04, 0x00};
+    unsigned char curves[2]         = {0x62, 0x6D};
+    unsigned char curves_type[2]    = {0x05, 0x00};
+
+    return(ReadData(modes, modes_type, speed_modes)
+        && ReadData(fixed, fixed_type, speed_fixed)
+        && ReadData(curves, curves_type, speed_curves, packet_size < 256 ? 3 : 1));
+}
+
+bool CorsairCommanderCoreController::FollowStoredSpeeds()
+{
+    /*---------------------------------------------------------*\
+    | The whole round is one transaction, so that nobody        |
+    | changes the stored speeds between two reads               |
+    \*---------------------------------------------------------*/
+    CorsairHubLockHold hold(*hub_lock);
+
+    if(!hold.Ok())
+    {
+        return(false);
+    }
+
+    if(speed_ports.empty())
+    {
+        unsigned char ports[2]      = {0x1A, 0x00};
+        unsigned char ports_type[2] = {0x09, 0x00};
+
+        if(!ReadData(ports, ports_type, speed_ports))
+        {
+            speed_ports.clear();
+            return(false);
+        }
+    }
+
+    if(speeds_round % 2 == 0 && !ReadStoredSpeeds())
+    {
+        return(false);
+    }
+
+    unsigned char               temps[2]        = {0x21, 0x00};
+    unsigned char               temps_type[2]   = {0x10, 0x00};
+    std::vector<unsigned char>  temp;
+
+    if(!ReadData(temps, temps_type, temp))
+    {
+        return(false);
+    }
+
+    speeds_round++;
+
+    unsigned int                count           = speed_modes[0];
+    size_t                      at              = 1;
+    std::vector<unsigned char>  speeds(1, 0);
+
+    if(count == 0 || count > 7 || speed_fixed[0] != count || speed_curves[0] != count || speed_ports[0] != count)
+    {
+        return(false);
+    }
+
+    for(unsigned int port = 0; port < count; port++)
+    {
+        /*-----------------------------------------------------*\
+        | Curve: sensor, number of points, then temperature in  |
+        | tenths and percent, two bytes each                    |
+        \*-----------------------------------------------------*/
+        if(at + 2 > speed_curves.size())
+        {
+            return(false);
+        }
+
+        unsigned int            sensor          = speed_curves[at];
+        unsigned int            points          = speed_curves[at + 1];
+        const unsigned char*    point           = &speed_curves[at] + 2;
+
+        at += 2 + 4 * points;
+
+        if(at > speed_curves.size())
+        {
+            return(false);
+        }
+
+        if(speed_ports[1 + port] != CORSAIR_COMMANDER_CORE_SPEED_CONNECTED)
+        {
+            continue;
+        }
+
+        /*-----------------------------------------------------*\
+        | Full speed for whatever is not understood             |
+        \*-----------------------------------------------------*/
+        int percent = 100;
+
+        if(speed_modes[1 + port] == CORSAIR_COMMANDER_CORE_SPEED_FIXED)
+        {
+            percent = speed_fixed[1 + port * 2];
+        }
+        else if(speed_modes[1 + port] == CORSAIR_COMMANDER_CORE_SPEED_CURVE
+             && points > 0 && sensor < temp[0] && temp[1 + sensor * 3] == 0x00)
+        {
+            int now     = temp[2 + sensor * 3] | (temp[3 + sensor * 3] << 8);
+            int t0      = point[0] | (point[1] << 8);
+            int p0      = point[2];
+
+            percent     = p0;
+
+            for(unsigned int i = 1; i < points && now > t0; i++)
+            {
+                int t1  = point[i * 4] | (point[i * 4 + 1] << 8);
+                int p1  = point[i * 4 + 2];
+
+                percent = (now >= t1 || t1 <= t0) ? p1 : p0 + (p1 - p0) * (now - t0) / (t1 - t0);
+                t0      = t1;
+                p0      = p1;
+            }
+        }
+
+        speeds[0]++;
+        speeds.push_back(port);
+        speeds.push_back(0x00);
+        speeds.push_back((unsigned char)std::min(percent, 100));
+        speeds.push_back(0x00);
+    }
+
+    auto now = std::chrono::steady_clock::now();
+
+    if(speeds[0] == 0 || (speeds == speed_last && (now - speeds_sent) < std::chrono::milliseconds(CORSAIR_COMMANDER_CORE_SPEED_REPEAT_MS)))
+    {
+        return(true);
+    }
+
+    unsigned char endpoint[2]   = {0x18, 0x00};
+    unsigned char data_type[2]  = {0x07, 0x00};
+
+    if(!WriteData(endpoint, data_type, speeds.data(), (unsigned short int)speeds.size()))
+    {
+        return(false);
+    }
+
+    speed_last  = speeds;
+    speeds_sent = now;
+    return(true);
+}
+
+void CorsairCommanderCoreController::KeepSpeeds()
+{
+    if(std::chrono::steady_clock::now() < speeds_due)
+    {
+        return;
+    }
+
+    /*---------------------------------------------------------*\
+    | Reading needs software mode                               |
+    \*---------------------------------------------------------*/
+    bool ok = (!released || SetSoftwareMode()) && FollowStoredSpeeds();
+
+    if(ok)
+    {
+        speeds_failed   = 0;
+        released        = false;
+    }
+    else
+    {
+        speeds_round    = 0;
+        speed_last.clear();
+
+        if(released || ++speeds_failed >= CORSAIR_COMMANDER_CORE_SPEED_FAILURES)
+        {
+            released    = true;
+            SetHardwareMode();
+        }
+    }
+
+    speeds_due = std::chrono::steady_clock::now() + std::chrono::milliseconds(released ? CORSAIR_COMMANDER_CORE_SPEED_RETRY_MS : CORSAIR_COMMANDER_CORE_SPEED_INTERVAL_MS);
 }
 
 bool CorsairCommanderCoreController::SendFrame(bool wake)
@@ -653,7 +875,7 @@ void CorsairCommanderCoreController::SetDirectColor
         std::vector<zone> zones
     )
 {
-    if(controller_ready != 1 || gone)
+    if(controller_ready != 1 || gone || released)
     {
         return;
     }

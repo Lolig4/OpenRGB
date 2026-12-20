@@ -108,13 +108,30 @@ private:
     CorsairHubLock*                                     hub_lock;
     std::mutex                                          state_mutex;
 
+    /*-------------------------------------------------*\
+    | Speeds while the hub is in software mode          |
+    \*-------------------------------------------------*/
+    std::atomic<bool>                                   released;
+    std::chrono::time_point<std::chrono::steady_clock>  speeds_due;
+    std::chrono::time_point<std::chrono::steady_clock>  speeds_sent;
+    unsigned int                                        speeds_round;
+    unsigned int                                        speeds_failed;
+    std::vector<unsigned char>                          speed_ports;
+    std::vector<unsigned char>                          speed_modes;
+    std::vector<unsigned char>                          speed_fixed;
+    std::vector<unsigned char>                          speed_curves;
+    std::vector<unsigned char>                          speed_last;
+
     bool        SendCommand(unsigned char command[2], unsigned char data[], unsigned short int data_len, unsigned char res[], bool dev_read = true, int retries = 3);
     bool        WriteData(unsigned char endpoint[2], unsigned char data_type[2], unsigned char data[], unsigned short int data_len, unsigned char channel = CORSAIR_COMMANDER_CORE_DATA_CHANNEL, int retries = 3);
-    bool        ReadData(unsigned char endpoint[2], unsigned char data_type[2], std::vector<unsigned char>& data);
+    bool        ReadData(unsigned char endpoint[2], unsigned char data_type[2], std::vector<unsigned char>& data, int parts = 1);
     bool        SetSoftwareMode();
     void        SetHardwareMode();
     void        ProbePorts();
     bool        SendFrame(bool wake);
+    bool        ReadStoredSpeeds();
+    bool        FollowStoredSpeeds();
+    void        KeepSpeeds();
 
     void        SendCommit();
     void        InitController();
