@@ -28,7 +28,7 @@ RazerController::RazerController(hid_device* dev_handle, hid_device* dev_argb_ha
     effect_list_valid = false;
     memset(supported_effects, 0, sizeof(supported_effects));
     wait_for_response = false;
-    guard_manager_ptr = new DeviceGuardManager(new RazerDeviceGuard());
+    guard_manager_ptr = new DeviceGuardManager(new RazerDeviceGuard(path));
 
     /*-----------------------------------------------------------------*\
     | Loop through all known devices to look for a name match           |
@@ -199,8 +199,18 @@ unsigned char RazerController::GetMaxBrightness()
     return(max_brightness);
 }
 
+bool RazerController::HasBrightness()
+{
+    return(!device_list[device_index]->no_brightness);
+}
+
 void RazerController::SetBrightness(unsigned char brightness)
 {
+    if(!HasBrightness())
+    {
+        return;
+    }
+
     razer_set_brightness(brightness);
 }
 
@@ -1112,6 +1122,11 @@ unsigned char RazerController::razer_get_device_mode()
     struct razer_report report                  = razer_create_report(0x00, RAZER_COMMAND_ID_GET_DEVICE_MODE, 0x02);
     struct razer_report response_report         = razer_create_response();
 
+    /*-----------------------------------------------------------------*\
+    | The guard covers the command and its answer                       |
+    \*-----------------------------------------------------------------*/
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
+
     std::this_thread::sleep_for(2ms);
     razer_usb_send(&report);
     std::this_thread::sleep_for(5ms);
@@ -1171,6 +1186,11 @@ std::string RazerController::razer_get_serial()
 
 bool RazerController::razer_usb_query(razer_report* report, razer_report* response_report)
 {
+    /*-----------------------------------------------------------------*\
+    | The guard covers the command, its retries and the answer          |
+    \*-----------------------------------------------------------------*/
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
+
     /*-----------------------------------------------------------------*\
     | Other software may be talking to the same device, so only accept  |
     | a final response to this command and resend if it gets lost       |
@@ -1316,6 +1336,8 @@ void RazerController::razer_get_keyboard_info(unsigned char* layout, unsigned ch
 {
     struct razer_report report              = razer_create_report(0x00, RAZER_COMMAND_ID_GET_KEYBOARD_INFO, 0x00);
     struct razer_report response_report     = razer_create_response();
+
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
 
     std::this_thread::sleep_for(1ms);
     razer_usb_send(&report);
@@ -2099,8 +2121,13 @@ int RazerController::razer_usb_send(razer_report* report)
 {
     report->crc = razer_calculate_crc(report);
 
-    std::lock_guard<std::mutex> send_lock(send_mutex);
+    /*-----------------------------------------------------------------*\
+    | Guard first, then send_mutex: a caller that holds the guard for a |
+    | command and its answer must not meet a thread in the opposite     |
+    | order                                                             |
+    \*-----------------------------------------------------------------*/
     DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
+    std::lock_guard<std::mutex> send_lock(send_mutex);
     int ret = hid_send_feature_report(dev, (unsigned char*)report, sizeof(*report));
 
     /*-----------------------------------------------------------------*\

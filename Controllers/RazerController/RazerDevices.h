@@ -307,10 +307,18 @@ typedef struct
     unsigned int                        cols;
     const razer_zone*                   zones[RAZER_MAX_ZONES];
     keyboard_keymap_overlay_values*     layout;
+    bool                                no_brightness;      /* 1: send no brightness command (0 if omitted) */
 } razer_device;
 
 /*-----------------------------------------------------*\
 | These constant values are defined in RazerDevices.cpp |
 \*-----------------------------------------------------*/
-extern const unsigned int RAZER_NUM_DEVICES;
+extern unsigned int RAZER_NUM_DEVICES;
 extern const razer_device** device_list;
+
+/*-----------------------------------------------------*\
+| OpenRGB's own table.  device_list is this one plus    |
+| what RazerDevicesExtra.h adds, made at detection time |
+\*-----------------------------------------------------*/
+extern const unsigned int RAZER_NUM_OWN_DEVICES;
+extern const razer_device** razer_own_device_list;

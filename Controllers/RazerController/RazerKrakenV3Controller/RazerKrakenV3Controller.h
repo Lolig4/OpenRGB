@@ -61,6 +61,7 @@ public:
 
 private:
     hid_device*             dev;
+    DeviceGuardManager*     guard_manager_ptr;
     unsigned short          dev_pid;
 
     /*---------------------------------------------------------*\

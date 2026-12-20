@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <string>
 #include "DeviceGuard.h"
 
 #ifdef _WIN32
@@ -20,12 +21,14 @@
 class RazerDeviceGuard : public DeviceGuard
 {
 public:
-    RazerDeviceGuard();
+    RazerDeviceGuard(const char* device_path = nullptr);
 
     void Acquire() override;
     void Release() override;
 
 private:
+    std::string path;
+
 #ifdef _WIN32
     HANDLE mutex_handle;
 

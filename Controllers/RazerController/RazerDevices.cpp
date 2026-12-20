@@ -10125,5 +10125,5 @@ const razer_device* razer_device_list[] =
     &hanbo_chroma_device
 };
 
-const unsigned int RAZER_NUM_DEVICES = (sizeof(razer_device_list) / sizeof(razer_device_list[ 0 ]));
-const razer_device** device_list = razer_device_list;
+const unsigned int RAZER_NUM_OWN_DEVICES = (sizeof(razer_device_list) / sizeof(razer_device_list[ 0 ]));
+const razer_device** razer_own_device_list = razer_device_list;

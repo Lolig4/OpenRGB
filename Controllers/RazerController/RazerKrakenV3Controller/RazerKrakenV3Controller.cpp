@@ -13,6 +13,7 @@
 #include "RazerKrakenController.h"
 #include "RazerKrakenV3Controller.h"
 #include "RazerDevices.h"
+#include "RazerDeviceGuard.h"
 
 using namespace std::chrono_literals;
 
@@ -22,6 +23,7 @@ RazerKrakenV3Controller::RazerKrakenV3Controller(hid_device* dev_handle, const c
     dev_pid           = pid;
     location          = path;
     name              = dev_name;
+    guard_manager_ptr = new DeviceGuardManager(new RazerDeviceGuard(path));
 
     /*-----------------------------------------------------------------*\
     | Loop through all known devices to look for a name match           |
@@ -46,6 +48,7 @@ RazerKrakenV3Controller::RazerKrakenV3Controller(hid_device* dev_handle, const c
 RazerKrakenV3Controller::~RazerKrakenV3Controller()
 {
     hid_close(dev);
+    delete guard_manager_ptr;
 }
 
 std::string RazerKrakenV3Controller::GetName()
@@ -102,6 +105,7 @@ void RazerKrakenV3Controller::SetModeDirect()
     report.arguments[1] = 0x0F;
     report.arguments[2] = RAZER_KRAKEN_V3_MODE_ID_DIRECT;
 
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
     hid_write(dev, (unsigned char*)&report, sizeof(report));
 }
 
@@ -125,6 +129,7 @@ void RazerKrakenV3Controller::SetDirect(RGBColor* colors)
         report.arguments[3 + (led_idx * 3)] = RGBGetBValue(colors[led_idx]);
     }
 
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
     hid_write(dev, (unsigned char*)&report, sizeof(report));
 }
 
@@ -139,6 +144,7 @@ void RazerKrakenV3Controller::SetBrightness(unsigned char brightness)
 
     report.arguments[2] = brightness;
 
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
     hid_write(dev, (unsigned char*)&report, sizeof(report));
 }
 
@@ -154,6 +160,7 @@ void RazerKrakenV3Controller::SetModeWave()
     report.arguments[1] = 0x0F;
     report.arguments[2] = RAZER_KRAKEN_V3_MODE_ID_WAVE;
 
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
     hid_write(dev, (unsigned char*)&report, sizeof(report));
 }
 
@@ -179,6 +186,7 @@ void RazerKrakenV3Controller::SetModeBreathing(std::vector<RGBColor> colors)
         report.arguments[6 + (led_idx * 3)] = RGBGetBValue(colors[led_idx]);
     }
 
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
     hid_write(dev, (unsigned char*)&report, sizeof(report));
 }
 
@@ -223,6 +231,8 @@ std::string RazerKrakenV3Controller::razer_get_firmware()
     struct razer_kraken_request_report  report                  = razer_kraken_create_report(0x04, 0x20, 0x02, 0x0030);
     struct razer_kraken_response_report response_report;
 
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
+
     std::this_thread::sleep_for(1ms);
     razer_usb_send(&report);
     std::this_thread::sleep_for(1ms);
@@ -241,6 +251,8 @@ std::string RazerKrakenV3Controller::razer_get_serial()
     char                                serial_string[64]   = "";
     struct razer_kraken_request_report  report              = razer_kraken_create_report(0x04, 0x20, 0x16, 0x7f00);
     struct razer_kraken_response_report response_report;
+
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
 
     std::this_thread::sleep_for(1ms);
     razer_usb_send(&report);
@@ -276,5 +288,6 @@ int RazerKrakenV3Controller::razer_usb_receive(razer_kraken_response_report* rep
 
 int RazerKrakenV3Controller::razer_usb_send(razer_kraken_request_report* report)
 {
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
     return hid_write(dev, (unsigned char*)report, sizeof(*report));
 }

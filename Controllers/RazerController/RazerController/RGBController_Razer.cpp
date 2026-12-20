@@ -191,6 +191,17 @@ RGBController_Razer::RGBController_Razer(RazerController* controller_ptr)
         modes.push_back(Fire);
     }
 
+    /*-----------------------------------------------------------------*\
+    | Devices that take no brightness command have no brightness mode   |
+    \*-----------------------------------------------------------------*/
+    if(!controller->HasBrightness())
+    {
+        for(std::size_t mode_idx = 0; mode_idx < modes.size(); mode_idx++)
+        {
+            modes[mode_idx].flags &= ~MODE_FLAG_HAS_BRIGHTNESS;
+        }
+    }
+
     SetupZones();
 }
 

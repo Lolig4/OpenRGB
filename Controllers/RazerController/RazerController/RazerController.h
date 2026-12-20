@@ -282,6 +282,7 @@ public:
     std::string             GetKeyboardLayoutString();
     std::string             GetVariantName();
 
+    bool                    HasBrightness();
     void                    SetBrightness(unsigned char brightness);
 
     void                    SetLEDs(RGBColor* colors, std::size_t colors_count);

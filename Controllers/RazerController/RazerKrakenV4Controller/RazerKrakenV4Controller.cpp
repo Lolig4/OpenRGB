@@ -12,6 +12,7 @@
 #include <cstring>
 #include "RazerKrakenV4Controller.h"
 #include "RazerDevices.h"
+#include "RazerDeviceGuard.h"
 
 using namespace std::chrono_literals;
 
@@ -21,6 +22,7 @@ RazerKrakenV4Controller::RazerKrakenV4Controller(hid_device* dev_handle, const c
     dev_pid           = pid;
     location          = path;
     name              = dev_name;
+    guard_manager_ptr = new DeviceGuardManager(new RazerDeviceGuard(path));
 
     /*-----------------------------------------------------*\
     | Loop through all known devices to look for a name     |
@@ -73,6 +75,7 @@ RazerKrakenV4Controller::RazerKrakenV4Controller(hid_device* dev_handle, const c
 RazerKrakenV4Controller::~RazerKrakenV4Controller()
 {
     hid_close(dev);
+    delete guard_manager_ptr;
 }
 
 std::string RazerKrakenV4Controller::GetName()
@@ -233,6 +236,8 @@ std::string RazerKrakenV4Controller::razer_get_firmware()
 
     report.arguments[0]             = RAZER_KRAKEN_V4_CMD_GET_FIRMWARE_INFO;
 
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
+
     std::this_thread::sleep_for(2ms);
     razer_usb_send(&report);
     std::this_thread::sleep_for(5ms);
@@ -250,6 +255,8 @@ std::string RazerKrakenV4Controller::razer_get_serial()
     struct razer_kraken_v4_report   response_report = razer_kraken_v4_create_response();
 
     report.arguments[0]             = RAZER_KRAKEN_V4_CMD_GET_SERIAL;
+
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
 
     std::this_thread::sleep_for(2ms);
     razer_usb_send(&report);
@@ -280,5 +287,6 @@ int RazerKrakenV4Controller::razer_usb_receive(razer_kraken_v4_report* report)
 
 int RazerKrakenV4Controller::razer_usb_send(razer_kraken_v4_report* report)
 {
+    DeviceGuardLock _ = guard_manager_ptr->AwaitExclusiveAccess();
     return hid_write(dev, (unsigned char *)report, sizeof(*report));
 }

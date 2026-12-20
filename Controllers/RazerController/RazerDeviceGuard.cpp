@@ -10,9 +10,12 @@
 \*---------------------------------------------------------*/
 
 #include "RazerDeviceGuard.h"
+#include "DeviceLockHooks.h"
 
-RazerDeviceGuard::RazerDeviceGuard() : DeviceGuard()
+RazerDeviceGuard::RazerDeviceGuard(const char* device_path) : DeviceGuard()
 {
+    path = device_path ? device_path : "";
+
 #ifdef _WIN32
     mutex_handle = CreateWindowsMutex();
 #endif
@@ -20,6 +23,15 @@ RazerDeviceGuard::RazerDeviceGuard() : DeviceGuard()
 
 void RazerDeviceGuard::Acquire()
 {
+    /*-----------------------------------------------------*\
+    | Hooks of the host program, if it set any: it takes    |
+    | the same lock for the other users of the device       |
+    \*-----------------------------------------------------*/
+    if(!path.empty())
+    {
+        DeviceLockAcquire(path.c_str());
+    }
+
 #ifdef _WIN32
     while(true)
     {
@@ -43,6 +55,11 @@ void RazerDeviceGuard::Release()
 #ifdef _WIN32
     ReleaseMutex(mutex_handle);
 #endif
+
+    if(!path.empty())
+    {
+        DeviceLockRelease(path.c_str());
+    }
 }
 
 #ifdef _WIN32
