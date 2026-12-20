@@ -364,7 +364,22 @@ void RoccatKoneXPAirController::WorkerLoop()
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
-            battery_due = clock::now() + std::chrono::milliseconds(ReadBattery() ? ROCCAT_KONE_XP_AIR_BATTERY_MS : ROCCAT_KONE_XP_AIR_BATTERY_RETRY_MS);
+            bool read   = ReadBattery();
+
+            battery_due = clock::now() + std::chrono::milliseconds(read ? ROCCAT_KONE_XP_AIR_BATTERY_MS : ROCCAT_KONE_XP_AIR_BATTERY_RETRY_MS);
+
+            /*---------------------------------------------*\
+            | Asleep or switched off: no value is better    |
+            | than an old one that looks current            |
+            \*---------------------------------------------*/
+            if(!read)
+            {
+                battery = -1;
+            }
+        }
+        else if(!ok)
+        {
+            battery = -1;
         }
 
         LockNode(false);
