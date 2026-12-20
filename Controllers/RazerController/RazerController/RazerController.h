@@ -284,7 +284,7 @@ public:
 
     void                    SetBrightness(unsigned char brightness);
 
-    void                    SetLEDs(RGBColor* colors);
+    void                    SetLEDs(RGBColor* colors, std::size_t colors_count);
     void                    SetAddressableZoneSizes(unsigned char zone_1_size, unsigned char zone_2_size, unsigned char zone_3_size, unsigned char zone_4_size, unsigned char zone_5_size, unsigned char zone_6_size);
 
     void                    SetModeBreathingRandom();

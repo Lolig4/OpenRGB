@@ -347,7 +347,7 @@ void RGBController_Razer::DeviceUpdateLEDs()
     \*---------------------------------------------------------*/
     if(modes[active_mode].value == RAZER_MODE_DIRECT)
     {
-        controller->SetLEDs(&colors[0]);
+        controller->SetLEDs(&colors[0], colors.size());
     }
 }
 

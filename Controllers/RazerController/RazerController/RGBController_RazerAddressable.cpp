@@ -256,7 +256,7 @@ void RGBController_RazerAddressable::DeviceUpdateLEDs()
         memcpy(&colors_buf[(80 * zone_id)], zones[zone_id].colors, sizeof(RGBColor) * zones[zone_id].leds_count);
     }
 
-    controller->SetLEDs(&colors_buf[0]);
+    controller->SetLEDs(&colors_buf[0], 80 * 6);
 }
 
 void RGBController_RazerAddressable::DeviceUpdateZoneLEDs(int /*zone*/)

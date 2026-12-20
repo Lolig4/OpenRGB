@@ -204,7 +204,7 @@ void RazerController::SetBrightness(unsigned char brightness)
     razer_set_brightness(brightness);
 }
 
-void RazerController::SetLEDs(RGBColor* colors)
+void RazerController::SetLEDs(RGBColor* colors, std::size_t colors_count)
 {
     /*---------------------------------------------------------*\
     | Get the matrix layout information from the device list    |
@@ -226,14 +226,17 @@ void RazerController::SetLEDs(RGBColor* colors)
         unsigned int row_offset = (row * matrix_cols);
 
         /*-----------------------------------------------------*\
-        | Fill the output array with RGB data                   |
+        | Fill the output array with RGB data.  The zones of    |
+        | some devices have fewer LEDs than the matrix: the     |
+        | rest of the matrix stays black                        |
         \*-----------------------------------------------------*/
         for(unsigned int col = 0; col < matrix_cols; col++)
         {
             unsigned int color_idx = col + row_offset;
-            output_array[(col * 3) + 0] = (char)RGBGetRValue(colors[color_idx]);
-            output_array[(col * 3) + 1] = (char)RGBGetGValue(colors[color_idx]);
-            output_array[(col * 3) + 2] = (char)RGBGetBValue(colors[color_idx]);
+            RGBColor     color     = (color_idx < colors_count) ? colors[color_idx] : 0;
+            output_array[(col * 3) + 0] = (char)RGBGetRValue(color);
+            output_array[(col * 3) + 1] = (char)RGBGetGValue(color);
+            output_array[(col * 3) + 2] = (char)RGBGetBValue(color);
         }
 
         /*-----------------------------------------------------*\
