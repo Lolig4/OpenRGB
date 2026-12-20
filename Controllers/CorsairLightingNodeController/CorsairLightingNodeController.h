@@ -123,7 +123,8 @@ public:
                                      unsigned char blu3
                                     );
 
-    void            SetChannelLEDs(unsigned char channel, RGBColor * colors, unsigned int num_colors);
+    void            SetChannelLEDs(unsigned char channel, RGBColor * colors, unsigned int num_colors, bool commit = true);
+    void            Commit();
 
     void            KeepaliveThread();
 

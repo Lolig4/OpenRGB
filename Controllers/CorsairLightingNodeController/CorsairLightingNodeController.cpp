@@ -250,7 +250,7 @@ bool CorsairLightingNodeController::SendChannelEffect(unsigned char channel, uns
     return(!gone);
 }
 
-void CorsairLightingNodeController::SetChannelLEDs(unsigned char channel, RGBColor * colors, unsigned int num_colors)
+void CorsairLightingNodeController::SetChannelLEDs(unsigned char channel, RGBColor * colors, unsigned int num_colors, bool commit)
 {
     unsigned char   red_color_data[50];
     unsigned char   grn_color_data[50];
@@ -334,7 +334,20 @@ void CorsairLightingNodeController::SetChannelLEDs(unsigned char channel, RGBCol
     /*-----------------------------------------------------*\
     | Send Commit packet                                    |
     \*-----------------------------------------------------*/
-    SendCommit();
+    if(commit)
+    {
+        SendCommit();
+    }
+}
+
+void CorsairLightingNodeController::Commit()
+{
+    CorsairHubLockHold hold(*hub_lock);
+
+    if(hold.Ok() && software_active)
+    {
+        SendCommit();
+    }
 }
 
 /*-------------------------------------------------------------------------------------------------*\

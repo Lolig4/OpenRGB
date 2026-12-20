@@ -382,10 +382,20 @@ void RGBController_CorsairLightingNode::DeviceConfigureZone(int zone_idx)
 
 void RGBController_CorsairLightingNode::DeviceUpdateLEDs()
 {
-    for(unsigned char zone_idx = 0; zone_idx < (unsigned char)zones.size(); zone_idx++)
+    if(modes[active_mode].value != CORSAIR_LIGHTING_NODE_MODE_DIRECT)
     {
-        DeviceUpdateZoneLEDs(zone_idx);
+        return;
     }
+
+    /*-----------------------------------------------------*\
+    | One commit shows all channels.  It keeps the hub busy |
+    | for about 15 ms, so one per channel halves the rate   |
+    \*-----------------------------------------------------*/
+    for(std::size_t zone_idx = 0; zone_idx < zones.size(); zone_idx++)
+    {
+        controller->SetChannelLEDs((unsigned char)zone_idx, zones[zone_idx].colors, zones[zone_idx].leds_count, false);
+    }
+    controller->Commit();
 }
 
 void RGBController_CorsairLightingNode::DeviceUpdateZoneLEDs(int zone)
