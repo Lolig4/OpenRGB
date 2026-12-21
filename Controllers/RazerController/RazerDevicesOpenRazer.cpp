@@ -1166,6 +1166,7 @@ const razer_extra_entry razer_openrazer_entries[] =
 //   1532:00e0 Razer Orochi V2 (2026) (Receiver)
 //   1532:00e5 Razer Viper V4 Pro (Wired)
 //   1532:00e6 Razer Viper V4 Pro (Wireless)
+//   1532:0555 Razer BlackShark V2 Pro 2.4
 //
 // old LED commands only (per-LED on/off or colour), no matrix:
 //   1532:009f Razer Viper Mini SE (Wireless)
