@@ -93,7 +93,6 @@ RGBController_ZotacV2GPU::RGBController_ZotacV2GPU(ZotacV2GPUController* control
 
     name                    = controller->GetName();
     vendor                  = "ZOTAC";
-    description             = "ZOTAC 30/40 series RGB GPU Device (" + controller->GetVersion() + ")";
     location                = controller->GetDeviceLocation();
     type                    = DEVICE_TYPE_GPU;
 
@@ -107,9 +106,9 @@ RGBController_ZotacV2GPU::RGBController_ZotacV2GPU(ZotacV2GPUController* control
         config = { 0, false };
     }
 
-
-    version += std::to_string(config.numberOfZones) + " zones, "
-            + (config.supportsExternalLEDStrip ? "with" : "without") + " external LED strip support";
+    version                 = controller->GetVersion();
+    description             = "ZOTAC 30/40 series RGB GPU Device (" + std::to_string(config.numberOfZones) + " zones, "
+                            + (config.supportsExternalLEDStrip ? "with" : "without") + " external LED strip support)";
 
     mode STATIC;
     STATIC.name             = "Static";
