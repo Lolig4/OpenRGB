@@ -23,7 +23,7 @@ std::map<std::string, ZotacV2GPUConfig> ZOTAC_V2_GPU_CONFIG =
     { "N618E-1013", { 4, true  } },  // ZOTAC GAMING GeForce RTX 3090 AMP Core Holo
     { "N618A-1015", { 4, true  } },  // ZOTAC GAMING GeForce RTX 3090 AMP Extreme Holo
     { "N696E-1040", { 1, false } },  // ZOTAC GAMING GeForce RTX 4070 Ti Trinity OC
-    { "N696A-1050", { 2, true  } },  // ZOTAC GAMING GeForce RTX 4070 Ti AMP Extreme AIRO (FireStorm: side bar, end bar, external strip)
+    { "N696A-1050", { 2, false } },  // ZOTAC GAMING GeForce RTX 4070 Ti AMP AIRO (FireStorm: side bar, end bar, both together as 2)
     { "N675E-1019", { 1, true  } },  // ZOTAC GAMING GeForce RTX 4090 Trinity OC
     { "N675E-1062", { 1, true  } },  // ZOTAC GAMING GeForce RTX 4090 Trinity OC Alternate Controller Version
     { "N675A-1019", { 5, true  } },  // ZOTAC GAMING GeForce RTX 4080 16GB AMP Extreme AIRO
