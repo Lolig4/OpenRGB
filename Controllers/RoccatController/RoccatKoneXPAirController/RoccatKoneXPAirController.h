@@ -39,8 +39,9 @@ enum
 #define ROCCAT_KONE_XP_AIR_DOCK_MIN_INTERVAL_MS     30
 #define ROCCAT_KONE_XP_AIR_KEEPALIVE_MS             1000    /* resend the last colours after this long without news */
 #define ROCCAT_KONE_XP_AIR_BATTERY_MS               1000    /* between two looks at the battery: shows charging soon, each look holds the light for 0.1 s */
-#define ROCCAT_KONE_XP_AIR_BATTERY_RETRY_MS         5000    /* after a look that got no answer                      */
-#define ROCCAT_KONE_XP_AIR_RETRY_MS                 5000    /* wait after a failed write (mouse asleep, link lost)   */
+#define ROCCAT_KONE_XP_AIR_BATTERY_RETRY_MS         1000    /* after a look that got no answer                      */
+#define ROCCAT_KONE_XP_AIR_RETRY_MS                 300     /* between two looks for a mouse that is away           */
+#define ROCCAT_KONE_XP_AIR_SETTLE_MS                1000    /* from its first answer until it is set up              */
 
 class RoccatKoneXPAirController
 {
@@ -71,6 +72,7 @@ public:
     | The worker thread asks for it between two frames.      |
     \*-----------------------------------------------------*/
     int             GetBattery(bool* charging);
+    bool            IsAway();
 
     /*-----------------------------------------------------*\
     | Held while talking to the mouse: libratbag's driver    |
@@ -93,10 +95,13 @@ private:
     std::vector<RGBColor>                   colors;
 
     bool                                    needs_setup     = false;
+    bool                                    failed          = false;
+    bool                                    resting         = false;
     bool                                    failure_logged  = false;
 
     std::atomic<int>                        battery         = -1;
     std::atomic<bool>                       battery_charging = false;
+    std::atomic<bool>                       away            = false;
 
     bool            SendFeature(const unsigned char* data, size_t data_len, size_t report_len);
     bool            SendColors(const std::vector<RGBColor>& send_colors);

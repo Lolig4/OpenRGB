@@ -189,7 +189,7 @@ bool RoccatKoneXPAirController::Setup()
 
 /*---------------------------------------------------------*\
 | Command 0x44, read (0x07).  Answer: 06 01 44 08 <length>  |
-| <connected> <0 = charging> <percent> ...                  |
+| <1 = in use, 2 = resting> <0 = charging> <percent> ...    |
 \*---------------------------------------------------------*/
 bool RoccatKoneXPAirController::ReadBattery()
 {
@@ -211,25 +211,42 @@ bool RoccatKoneXPAirController::ReadBattery()
     }
 
     /*-----------------------------------------------------*\
-    | A mouse that connected to the dongle again (switched   |
-    | off and on, woke up) answers 06 01 44 0C and shows its |
-    | own lighting until it gets the setup again.            |
+    | 06 01 44 0C: the dongle does not reach the mouse, it   |
+    | is switched off, asleep or too far away                |
     \*-----------------------------------------------------*/
-    if(usb_buf[1] == 0x01 && usb_buf[2] == 0x44 && usb_buf[3] != 0x08)
+    if(usb_buf[1] == 0x01 && usb_buf[2] == 0x44 && usb_buf[3] == 0x0C)
     {
-        needs_setup = true;
+        away = true;
         return(false);
     }
 
-    if(usb_buf[1] != 0x01 || usb_buf[2] != 0x44 || usb_buf[3] != 0x08 || usb_buf[5] != 0x01 || usb_buf[7] > 100)
+    if(usb_buf[1] != 0x01 || usb_buf[2] != 0x44 || usb_buf[3] != 0x08 || usb_buf[5] < 0x01 || usb_buf[5] > 0x02 || usb_buf[7] > 100)
     {
         return(false);
     }
 
     battery_charging    = (usb_buf[6] == 0x00);
     battery             = usb_buf[7];
+    away                = false;
+
+    /*-----------------------------------------------------*\
+    | Its light went out while it was resting and does not   |
+    | come back by itself                                    |
+    \*-----------------------------------------------------*/
+    bool was_resting    = resting;
+    resting             = (usb_buf[5] == 0x02);
+
+    if(was_resting && !resting)
+    {
+        needs_setup     = true;
+    }
 
     return(true);
+}
+
+bool RoccatKoneXPAirController::IsAway()
+{
+    return(away);
 }
 
 int RoccatKoneXPAirController::GetBattery(bool* charging)
@@ -301,6 +318,7 @@ void RoccatKoneXPAirController::WorkerLoop()
     const clock::duration min_interval  = std::chrono::milliseconds((model == ROCCAT_KONE_XP_AIR_DOCK) ? ROCCAT_KONE_XP_AIR_DOCK_MIN_INTERVAL_MS : ROCCAT_KONE_XP_AIR_MOUSE_MIN_INTERVAL_MS);
     const clock::duration keepalive     = std::chrono::milliseconds(ROCCAT_KONE_XP_AIR_KEEPALIVE_MS);
     const clock::duration retry         = std::chrono::milliseconds(ROCCAT_KONE_XP_AIR_RETRY_MS);
+    const clock::duration settle        = std::chrono::milliseconds(ROCCAT_KONE_XP_AIR_SETTLE_MS);
 
     clock::time_point   last_send       = clock::now() - keepalive;
     clock::time_point   not_before      = clock::now();
@@ -346,6 +364,46 @@ void RoccatKoneXPAirController::WorkerLoop()
         lock.unlock();
 
         LockNode(true);
+
+        /*-------------------------------------------------*\
+        | A mouse that is away, or did not take the last    |
+        | packet: only look whether it is there.  It takes  |
+        | packets as soon as it answers but forgets them    |
+        | while it still starts.                            |
+        \*-------------------------------------------------*/
+        if(model == ROCCAT_KONE_XP_AIR_MOUSE && (away || failed))
+        {
+            bool was_away   = away;
+
+            /*---------------------------------------------*\
+            | The dongle only notices that the mouse is     |
+            | back when it is asked for the link            |
+            \*---------------------------------------------*/
+            for(size_t i = 1; i <= 2; i++)
+            {
+                SendFeature(mouse_setup[i].data, mouse_setup[i].length, ROCCAT_KONE_XP_AIR_MOUSE_REPORT_LENGTH);
+                std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            }
+
+            bool read       = ReadBattery();
+
+            LockNode(false);
+
+            if(!read)
+            {
+                battery     = -1;
+            }
+
+            lock.lock();
+
+            failed          = !read;
+            needs_setup     = true;
+            pending         = true;
+            last_send       = clock::now();
+            not_before      = last_send + (read ? (was_away ? settle : clock::duration::zero()) : retry);
+
+            continue;
+        }
 
         bool ok = true;
 
@@ -396,6 +454,7 @@ void RoccatKoneXPAirController::WorkerLoop()
                 LOG_INFO("[%s] Device is answering again", name.c_str());
             }
 
+            failed     = false;
             not_before = last_send;
         }
         else
@@ -406,6 +465,7 @@ void RoccatKoneXPAirController::WorkerLoop()
             | later, without flooding the log.              |
             \*---------------------------------------------*/
             needs_setup = true;
+            failed      = true;
             not_before  = last_send + retry;
         }
     }
