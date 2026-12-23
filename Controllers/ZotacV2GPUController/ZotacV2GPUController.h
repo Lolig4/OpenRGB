@@ -12,12 +12,14 @@
 #pragma once
 
 #include <string>
+#include <vector>
 #include "i2c_smbus.h"
 #include "RGBController.h"
 
 enum
 {
-    ZOTAC_V2_GPU_REG_RGB = 0xA0,
+    ZOTAC_V2_GPU_REG_RGB   = 0xA0,
+    ZOTAC_V2_GPU_REG_LEVEL = 0xA3,  // How loud it is, for the sound activated modes
 };
 
 enum
@@ -49,6 +51,10 @@ enum
     ZOTAC_V2_GPU_MODE_DANCE   = 0x0B,  // (Sound activated) Single color, equalizer effect
     ZOTAC_V2_GPU_MODE_DUET    = 0x17,  // Dual colors
     ZOTAC_V2_GPU_MODE_PATH    = 0x18,  // Very similar to RAINBOW effect
+    ZOTAC_V2_GPU_MODE_COMET   = 0x1F,  // Dual colors
+    ZOTAC_V2_GPU_MODE_STARS   = 0x20,  // All colors, sparkling
+    ZOTAC_V2_GPU_MODE_PARADE  = 0x21,  // Single color, moves one side to the other
+    ZOTAC_V2_GPU_MODE_AURORA  = 0x22,  // All colors
 };
 
 enum
@@ -67,6 +73,7 @@ struct ZotacV2GPUConfig
 {
     int numberOfZones = 0;
     bool supportsExternalLEDStrip = false;
+    std::vector<std::string> zoneNames = {};    // If set, each zone can also run a mode of its own
 };
 
 struct ZotacV2GPUZone
@@ -74,6 +81,7 @@ struct ZotacV2GPUZone
     int mode = 0;
     RGBColor color1 = ToRGBColor(0, 0, 0);
     RGBColor color2 = ToRGBColor(0, 0, 0);
+    unsigned int colorSlot = 0;         // Which color of FireStorm's palette is picked, 8 is a custom one
     unsigned int colorPreset = 0;
     unsigned int speed = 0;
     unsigned int brightness = 0;
@@ -96,6 +104,7 @@ public:
     bool                    ResetToDefaults();
     bool                    GetMode(int zone, int idleActive, int& syncMode, ZotacV2GPUZone& zoneConfig, bool& on);
     bool                    SetMode(int zone, int idleActive, int syncMode, ZotacV2GPUZone zoneConfig);
+    bool                    SetLevel(unsigned int percent);
 
 private:
     i2c_smbus_interface*    bus;

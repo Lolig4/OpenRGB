@@ -9,7 +9,10 @@
 |   SPDX-License-Identifier: GPL-2.0-or-later               |
 \*---------------------------------------------------------*/
 
+#include <algorithm>
+#include <chrono>
 #include <map>
+#include <thread>
 #include "RGBController_ZotacV2GPU.h"
 #include "LogManager.h"
 
@@ -23,7 +26,7 @@ std::map<std::string, ZotacV2GPUConfig> ZOTAC_V2_GPU_CONFIG =
     { "N618E-1013", { 4, true  } },  // ZOTAC GAMING GeForce RTX 3090 AMP Core Holo
     { "N618A-1015", { 4, true  } },  // ZOTAC GAMING GeForce RTX 3090 AMP Extreme Holo
     { "N696E-1040", { 1, false } },  // ZOTAC GAMING GeForce RTX 4070 Ti Trinity OC
-    { "N696A-1050", { 2, false } },  // ZOTAC GAMING GeForce RTX 4070 Ti AMP AIRO (FireStorm: side bar, end bar, both together as 2)
+    { "N696A-1050", { 2, false, { "Side Bar", "Front Arc" } } },  // ZOTAC GAMING GeForce RTX 4070 Ti AMP AIRO
     { "N675E-1019", { 1, true  } },  // ZOTAC GAMING GeForce RTX 4090 Trinity OC
     { "N675E-1062", { 1, true  } },  // ZOTAC GAMING GeForce RTX 4090 Trinity OC Alternate Controller Version
     { "N675A-1019", { 5, true  } },  // ZOTAC GAMING GeForce RTX 4080 16GB AMP Extreme AIRO
@@ -47,10 +50,11 @@ std::vector<std::pair<RGBColor, RGBColor>> ZOTAC_V2_GPU_DUET_PRESETS =
     @effects :tools:
     @detectors DetectZotacV2GPUControllers
     @comment
-        OpenRGB does not support per-zone effect modes, so only
-        the synchronized mode is supported for now. Sound based
-        effects are not supported. Idle/active config is not
-        supported.
+        Zones run modes of their own only on cards whose zones have
+        names in the ZotacV2GPUConfig map, the others are always
+        synchronized. The same goes for the sound based effects,
+        which need a program that tells the level. Idle/active
+        config is not supported.
 
         To add new cards, in addition to entries in `pci_ids/pci_ids.h`
         and `Controllers/ZotacV2GPUController/ZotacV2GPUControllerDetect.cpp`
@@ -187,21 +191,6 @@ RGBController_ZotacV2GPU::RGBController_ZotacV2GPU(ZotacV2GPUController* control
         modes.push_back(FLASH);
     }
 
-    // (Sound activated - not supported)
-    //mode SHINE;
-    //SHINE.name            = "Shine";
-    //SHINE.value           = ZOTAC_V2_GPU_MODE_SHINE;
-    //SHINE.flags           = MODE_FLAG_AUTOMATIC_SAVE | MODE_FLAG_HAS_BRIGHTNESS | MODE_FLAG_HAS_MODE_SPECIFIC_COLOR;
-    //SHINE.brightness_min  = 0;
-    //SHINE.brightness_max  = 100;
-    //SHINE.brightness      = 100;
-    //SHINE.color_mode      = MODE_COLORS_MODE_SPECIFIC;
-    //SHINE.colors_min      = 1;
-    //SHINE.colors_max      = 1;
-    //SHINE.colors.resize(1);
-    //SHINE.colors[0]       = ToRGBColor(0, 0, 255);
-    //modes.push_back(SHINE);
-
     mode RANDOM;
     RANDOM.name             = "Random";
     RANDOM.value            = ZOTAC_V2_GPU_MODE_RANDOM;
@@ -289,21 +278,6 @@ RGBController_ZotacV2GPU::RGBController_ZotacV2GPU(ZotacV2GPUController* control
     DRIP_CIRCUIT.name       = "Drip (circuit)";
     modes.push_back(DRIP_CIRCUIT);
 
-    // (Sound activated - not supported)
-    //mode DANCE;
-    //DANCE.name            = "Dance (sound activated)";
-    //DANCE.value           = ZOTAC_V2_GPU_MODE_DANCE;
-    //DANCE.flags           = MODE_FLAG_AUTOMATIC_SAVE | MODE_FLAG_HAS_BRIGHTNESS | MODE_FLAG_HAS_MODE_SPECIFIC_COLOR | MODE_FLAG_HAS_DIRECTION_LR;
-    //DANCE.brightness_min  = 0;
-    //DANCE.brightness_max  = 100;
-    //DANCE.brightness      = 100;
-    //DANCE.color_mode      = MODE_COLORS_MODE_SPECIFIC;
-    //DANCE.colors_min      = 1;
-    //DANCE.colors_max      = 1;
-    //DANCE.colors.resize(1);
-    //DANCE.colors[0]       = ToRGBColor(0, 0, 255);
-    //modes.push_back(DANCE);
-
     mode DUET;
     DUET.name               = "Duet";
     DUET.value              = ZOTAC_V2_GPU_MODE_DUET;
@@ -336,6 +310,54 @@ RGBController_ZotacV2GPU::RGBController_ZotacV2GPU(ZotacV2GPUController* control
     PATH.color_mode         = MODE_COLORS_NONE;
     modes.push_back(PATH);
 
+    if(!config.zoneNames.empty())
+    {
+        /*-------------------------------------------------*\
+        | What FireStorm offers for these cards on top,     |
+        | without the variants that hardly differ           |
+        \*-------------------------------------------------*/
+        modes.erase(std::remove_if(modes.begin(), modes.end(), [](const mode& m)
+        {
+            return m.value == ZOTAC_V2_GPU_MODE_WINK || m.value == ZOTAC_V2_GPU_MODE_FLASH ||
+                   m.value == ZOTAC_V2_GPU_MODE_RANDOM;
+        }), modes.end());
+
+        mode COMET          = DUET;
+        COMET.name          = "Comet";
+        COMET.value         = ZOTAC_V2_GPU_MODE_COMET;
+        COMET.flags         = MODE_FLAG_AUTOMATIC_SAVE | MODE_FLAG_HAS_BRIGHTNESS | MODE_FLAG_HAS_SPEED | MODE_FLAG_HAS_MODE_SPECIFIC_COLOR;
+        COMET.brightness_min = 0;
+        COMET.brightness_max = 100;
+        COMET.brightness    = 100;
+        modes.push_back(COMET);
+
+        mode STARS          = BREATH;
+        STARS.name          = "Stars";
+        STARS.value         = ZOTAC_V2_GPU_MODE_STARS;
+        STARS.flags        &= ~MODE_FLAG_HAS_MODE_SPECIFIC_COLOR;
+        STARS.color_mode    = MODE_COLORS_NONE;     // The card picks them, whatever it is told
+        STARS.colors_min    = 0;
+        STARS.colors_max    = 0;
+        STARS.colors.clear();
+        modes.push_back(STARS);
+
+        mode PARADE         = SLIDE;
+        PARADE.name         = "Parade";
+        PARADE.value        = ZOTAC_V2_GPU_MODE_PARADE;
+        modes.push_back(PARADE);
+
+        mode AURORA         = STARS;
+        AURORA.name         = "Aurora";
+        AURORA.value        = ZOTAC_V2_GPU_MODE_AURORA;
+        modes.push_back(AURORA);
+
+        mode DANCE          = STATIC;
+        DANCE.name          = "Dance (sound)";
+        DANCE.value         = ZOTAC_V2_GPU_MODE_DANCE;
+        DANCE.flags        |= MODE_FLAG_HAS_DIRECTION_LR;
+        modes.push_back(DANCE);
+    }
+
     SetupZones();
 }
 
@@ -348,6 +370,36 @@ RGBController_ZotacV2GPU::~RGBController_ZotacV2GPU()
 
 void RGBController_ZotacV2GPU::SetupZones()
 {
+    for(const std::string& zone_name : config.zoneNames)
+    {
+        led zone_led;
+        zone_led.name       = zone_name + " LED";
+        leds.push_back(zone_led);
+
+        zone own_zone;
+        own_zone.name       = zone_name;
+        own_zone.type       = ZONE_TYPE_SINGLE;
+        own_zone.leds_min   = 1;
+        own_zone.leds_max   = 1;
+        own_zone.leds_count = 1;
+        own_zone.active_mode = -1;
+        for(const mode& m : modes)
+        {
+            // The circuits run across all zones
+            if(m.name.find("(circuit)") == std::string::npos)
+            {
+                own_zone.modes.push_back(m);
+            }
+        }
+        zones.push_back(own_zone);
+    }
+    if(!zones.empty())
+    {
+        SetupColors();
+        SetupInitialValues();
+        return;
+    }
+
     led new_led;
     new_led.name           = "GPU LED";
     leds.push_back(new_led);
@@ -370,7 +422,6 @@ void RGBController_ZotacV2GPU::SetupInitialValues()
     | Retrieve current values by reading the device             |
     \*---------------------------------------------------------*/
 
-    bool on;
     int syncMode;
     ZotacV2GPUZone zoneConfig;
 
@@ -403,7 +454,10 @@ void RGBController_ZotacV2GPU::SetupInitialValues()
         active_mode = i;
     }
 
-    colors[0] = zoneConfig.color1;
+    for(RGBColor& color : colors)
+    {
+        color = zoneConfig.color1;
+    }
     if(modes[active_mode].colors.size() >= 1)
     {
         modes[active_mode].colors[0] = zoneConfig.color1;
@@ -432,17 +486,17 @@ void RGBController_ZotacV2GPU::DeviceUpdateSingleLED(int /*led*/)
     DeviceUpdateMode();
 }
 
-void RGBController_ZotacV2GPU::DeviceUpdateMode()
+ZotacV2GPUZone RGBController_ZotacV2GPU::ZoneConfig(const mode& m)
 {
     ZotacV2GPUZone zoneConfig;
-    zoneConfig.mode = modes[active_mode].value;
+    zoneConfig.mode = m.value;
 
-    zoneConfig.color1 = modes[active_mode].colors.size() >= 1 ? modes[active_mode].colors[0] : ToRGBColor(0, 0, 0);
-    zoneConfig.color2 = modes[active_mode].colors.size() >= 2 ? modes[active_mode].colors[1] : ToRGBColor(0, 0, 0);
+    zoneConfig.color1 = m.colors.size() >= 1 ? m.colors[0] : ToRGBColor(0, 0, 0);
+    zoneConfig.color2 = m.colors.size() >= 2 ? m.colors[1] : ToRGBColor(0, 0, 0);
 
     // This is probably not strictly neccessary
     zoneConfig.colorPreset = 0;
-    if(zoneConfig.mode == ZOTAC_V2_GPU_MODE_DUET)
+    if(zoneConfig.mode == ZOTAC_V2_GPU_MODE_DUET || zoneConfig.mode == ZOTAC_V2_GPU_MODE_COMET)
     {
         zoneConfig.colorPreset = (unsigned int)ZOTAC_V2_GPU_DUET_PRESETS.size();  // custom
         for(size_t i = 0; i < ZOTAC_V2_GPU_DUET_PRESETS.size(); ++i)
@@ -455,26 +509,174 @@ void RGBController_ZotacV2GPU::DeviceUpdateMode()
         }
     }
 
-    zoneConfig.speed = modes[active_mode].speed;
-    zoneConfig.brightness = modes[active_mode].brightness;
-    zoneConfig.direction = modes[active_mode].direction == MODE_DIRECTION_RIGHT ? ZOTAC_V2_GPU_DIR_RIGHT : ZOTAC_V2_GPU_DIR_LEFT;
+    zoneConfig.speed = m.speed;
+    zoneConfig.brightness = m.brightness;
+    zoneConfig.direction = m.direction == MODE_DIRECTION_RIGHT ? ZOTAC_V2_GPU_DIR_RIGHT : ZOTAC_V2_GPU_DIR_LEFT;
 
     if(zoneConfig.mode == ZOTAC_V2_GPU_MODE_RAINBOW ||
         zoneConfig.mode == ZOTAC_V2_GPU_MODE_MARQUEE ||
         zoneConfig.mode == ZOTAC_V2_GPU_MODE_DRIP ||
         zoneConfig.mode == ZOTAC_V2_GPU_MODE_DUET)
     {
-        zoneConfig.circuit = modes[active_mode].name.find("(circuit)") != std::string::npos ? ZOTAC_V2_GPU_CIRCUIT_ON : ZOTAC_V2_GPU_CIRCUIT_OFF;
+        zoneConfig.circuit = m.name.find("(circuit)") != std::string::npos ? ZOTAC_V2_GPU_CIRCUIT_ON : ZOTAC_V2_GPU_CIRCUIT_OFF;
     }
     else
     {
         zoneConfig.circuit = 0;
     }
 
+    if(!config.zoneNames.empty())
+    {
+        /*-------------------------------------------------*\
+        | As FireStorm does: a custom color, and values it  |
+        | sends where a mode has no use for them            |
+        \*-------------------------------------------------*/
+        zoneConfig.colorSlot = 8;
+        if(m.colors.empty())
+        {
+            zoneConfig.color1 = ToRGBColor(255, 255, 255);
+        }
+        if(!(m.flags & MODE_FLAG_HAS_SPEED))
+        {
+            zoneConfig.speed = 20;
+        }
+        if(!(m.flags & MODE_FLAG_HAS_BRIGHTNESS))
+        {
+            zoneConfig.brightness = 100;
+        }
+    }
+    return zoneConfig;
+}
+
+bool RGBController_ZotacV2GPU::ZonesApart()
+{
+    for(const zone& z : zones)
+    {
+        if(z.active_mode >= 0 && z.active_mode < (int)z.modes.size())
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void RGBController_ZotacV2GPU::WriteMode(int zoneNum, int syncMode, const mode& m)
+{
+    ZotacV2GPUZone c = ZoneConfig(m);
+    std::string wanted;
+    for(unsigned int v : { (unsigned int)syncMode, (unsigned int)c.mode, c.color1, c.color2, c.colorPreset, c.speed, c.brightness, c.direction, c.circuit })
+    {
+        wanted += std::to_string(v) + " ";
+    }
+
+    if(written[zoneNum] == wanted)
+    {
+        return;
+    }
+
+    /*-----------------------------------------------------*\
+    | Now and then the card does not answer for a moment    |
+    \*-----------------------------------------------------*/
+    bool ok = false;
+    for(int tries = 0; tries < 4 && !ok; tries++)
+    {
+        if(tries > 0)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        }
+        ok = controller->SetMode(zoneNum, ZOTAC_V2_GPU_CONFIG_IDLE, syncMode, c)
+          && controller->SetMode(zoneNum, ZOTAC_V2_GPU_CONFIG_ACTIVE, syncMode, c);
+    }
+    if(!ok)
+    {
+        written.clear();
+        return;
+    }
+
+    /*-----------------------------------------------------*\
+    | The sync mode holds for all entries: with the zones   |
+    | together what the single ones have does not show, and |
+    | the other way round, so those are to be sent again    |
+    \*-----------------------------------------------------*/
+    int together = FindSynchronizedZoneNum(ZOTAC_V2_GPU_SYNC_SYNCHRONIZED);
+    if(zoneNum == together)
+    {
+        written.clear();
+    }
+    else
+    {
+        written.erase(together);
+    }
+    written[zoneNum] = wanted;
+}
+
+void RGBController_ZotacV2GPU::DeviceUpdateMode()
+{
     int zoneNum = FindSynchronizedZoneNum(ZOTAC_V2_GPU_SYNC_SYNCHRONIZED);
-    controller->TurnOnOff(true);
-    controller->SetMode(zoneNum, ZOTAC_V2_GPU_CONFIG_IDLE, ZOTAC_V2_GPU_SYNC_SYNCHRONIZED, zoneConfig);
-    controller->SetMode(zoneNum, ZOTAC_V2_GPU_CONFIG_ACTIVE, ZOTAC_V2_GPU_SYNC_SYNCHRONIZED, zoneConfig);
+
+    if(config.zoneNames.empty())
+    {
+        ZotacV2GPUZone zoneConfig = ZoneConfig(modes[active_mode]);
+        controller->TurnOnOff(true);
+        controller->SetMode(zoneNum, ZOTAC_V2_GPU_CONFIG_IDLE, ZOTAC_V2_GPU_SYNC_SYNCHRONIZED, zoneConfig);
+        controller->SetMode(zoneNum, ZOTAC_V2_GPU_CONFIG_ACTIVE, ZOTAC_V2_GPU_SYNC_SYNCHRONIZED, zoneConfig);
+        return;
+    }
+
+    /*-----------------------------------------------------*\
+    | Turning it on overwrites the first zone: only if off  |
+    \*-----------------------------------------------------*/
+    if(!on)
+    {
+        on = controller->TurnOnOff(true);
+        written.clear();
+    }
+
+    if(!ZonesApart())
+    {
+        WriteMode(zoneNum, ZOTAC_V2_GPU_SYNC_SYNCHRONIZED, modes[active_mode]);
+        return;
+    }
+    for(int i = 0; i < (int)zones.size(); i++)
+    {
+        const zone& z = zones[i];
+        bool own = z.active_mode >= 0 && z.active_mode < (int)z.modes.size();
+        WriteMode(i, ZOTAC_V2_GPU_SYNC_INDIVIDUAL, own ? z.modes[z.active_mode] : modes[active_mode]);
+    }
+}
+
+void RGBController_ZotacV2GPU::DeviceUpdateZoneMode(int /*zone*/)
+{
+    DeviceUpdateMode();
+}
+
+bool RGBController_ZotacV2GPU::UsesSound()
+{
+    auto sound = [](const mode& m) { return m.value == ZOTAC_V2_GPU_MODE_DANCE; };
+
+    if(config.zoneNames.empty())
+    {
+        return false;
+    }
+    if(!ZonesApart())
+    {
+        return sound(modes[active_mode]);
+    }
+    for(const zone& z : zones)
+    {
+        if(z.active_mode >= 0 && z.active_mode < (int)z.modes.size() && sound(z.modes[z.active_mode]))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void RGBController_ZotacV2GPU::SetSoundLevel(unsigned int percent)
+{
+    DeviceMutex.lock();
+    controller->SetLevel(percent);
+    DeviceMutex.unlock();
 }
 
 int RGBController_ZotacV2GPU::FindSynchronizedZoneNum(int syncMode)

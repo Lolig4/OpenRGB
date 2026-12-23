@@ -93,6 +93,12 @@ bool ZotacV2GPUController::SetMode(int zone, int idleActive, int syncMode, Zotac
     return SendCommand(true, false, zone, idleActive, syncMode, zoneConfig);
 }
 
+bool ZotacV2GPUController::SetLevel(unsigned int percent)
+{
+    u8 data_pkt[] = { ZOTAC_V2_GPU_REG_LEVEL, (u8)(percent > 100 ? 100 : percent) };
+    return bus->i2c_write_block(dev, sizeof(data_pkt), data_pkt) >= 0;
+}
+
 bool ZotacV2GPUController::GetMode(int zone, int idleActive, int& syncMode, ZotacV2GPUZone& zoneConfig, bool& on)
 {
     u8 data_pkt[] =
@@ -160,7 +166,7 @@ bool ZotacV2GPUController::SendCommand(bool on, bool reset, int zone, int idleAc
         (u8)zoneConfig.speed,
         (u8)zoneConfig.brightness,
         (u8)zoneConfig.direction,
-        0x00,
+        (u8)zoneConfig.colorSlot,
         (u8)syncMode,
         (u8)zoneConfig.circuit,
         (u8)RGBGetRValue(zoneConfig.color2),
